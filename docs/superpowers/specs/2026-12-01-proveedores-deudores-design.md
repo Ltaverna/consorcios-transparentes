@@ -17,7 +17,10 @@ queda como está: exploración libre con buscador y variación mes a mes. Read-o
 Rango por períodos (`periodo_desde`/`periodo_hasta`, AAAA-MM; default: todos los procesados).
 Devuelve `{rango, total_gasto, proveedores: [...]}` ordenado por total desc, cada fila:
 
-- `proveedor`, `total`, `cantidad` — como `agregados?por=proveedor`.
+- `proveedor`, `total`, `cantidad` — como `agregados?por=proveedor`. **El propio consorcio no es
+  un proveedor**: los sueldos y reintegros se liquidan a nombre de «Consorcio RIVADAVIA 2069»
+  y van aparte, en `interno: {total, cantidad}` (el ranking lo excluye; `total_gasto` sigue
+  siendo TODO el gasto del rango, internos incluidos, para que los % sean contra el gasto real).
 - `categoria_top` — la categoría con mayor suma del proveedor en el rango.
 - `efectivo` — suma de los gastos del proveedor declarados `Caja: CAJA / Forma: Efectivo`
   (los pagos son JSON del gasto; mismo criterio que el clasificador: efectivo nunca respaldado).

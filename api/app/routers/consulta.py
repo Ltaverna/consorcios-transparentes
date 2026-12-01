@@ -20,6 +20,13 @@ def _plegar(s: str) -> str:
 _EQUIPO = security.requiere("auditor", "consejo", "moderador")
 
 
+def _es_interno(proveedor: str) -> bool:
+    """Los sueldos y reintegros se liquidan a nombre del propio consorcio
+    («Consorcio RIVADAVIA 2069»): no es un proveedor, va aparte del ranking."""
+    n = proveedor.lower()
+    return "consorcio" in n and "2069" in n
+
+
 def _query_gastos(db, proveedor=None, categoria=None, q=None,
                   periodo_desde=None, periodo_hasta=None, importe_min=None):
     filas = db.query(models.Gasto, models.Liquidacion.periodo).join(models.Liquidacion)
@@ -138,8 +145,13 @@ def proveedores(periodo_desde: str | None = None, periodo_hasta: str | None = No
     pares = _query_gastos(db, periodo_desde=periodo_desde, periodo_hasta=periodo_hasta)
     grupos: dict[str, dict] = {}
     periodos: set[str] = set()
+    interno = {"total": 0.0, "cantidad": 0}
     for g, per in pares:
         periodos.add(per)
+        if _es_interno(g.proveedor):
+            interno["total"] += g.importe
+            interno["cantidad"] += 1
+            continue
         it = grupos.setdefault(g.proveedor, {
             "proveedor": g.proveedor, "total": 0.0, "cantidad": 0, "efectivo": 0.0,
             "categorias": {},
@@ -178,7 +190,8 @@ def proveedores(periodo_desde: str | None = None, periodo_hasta: str | None = No
         filas.append(it)
     return {"rango": {"desde": min(periodos) if periodos else periodo_desde,
                      "hasta": max(periodos) if periodos else periodo_hasta},
-            "total_gasto": round(sum(f["total"] for f in filas), 2),
+            "total_gasto": round(interno["total"] + sum(f["total"] for f in filas), 2),
+            "interno": {"total": round(interno["total"], 2), "cantidad": interno["cantidad"]},
             "proveedores": filas}
 
 

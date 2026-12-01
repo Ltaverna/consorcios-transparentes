@@ -10,7 +10,7 @@
 - Nueva pestaña del panel `/panel/ejercicio` (spec `2026-12-01-proveedores-deudores-design.md`): el análisis del ejercicio en un solo lugar, formato de la pestaña «Análisis» de la asamblea profundizado con lo que el panel tiene y la asamblea no. **Defaultea al ejercicio en curso** (chips para cambiar):
   - **Lectura rápida**: meses analizados, gasto total con promedio mensual, rubro mayor, proveedor mayor (con efectivo declarado), deuda abierta con su mayor deudor en meses, disponibilidades al cierre contra el gasto mensual.
   - **Gasto por rubro** con barras (top 8 + resto).
-  - **Proveedores del ejercicio**: ranking con % del gasto, efectivo en rojo y cuestiones abiertas por severidad; fila expandible con sus gastos del rango y sus cuestiones con link al hallazgo.
+  - **Proveedores del ejercicio**: ranking con % del gasto, efectivo en rojo y cuestiones abiertas por severidad; fila expandible con sus gastos del rango y sus cuestiones con link al hallazgo. **El propio consorcio no figura**: sus sueldos y reintegros («Consorcio RIVADAVIA 2069», $9,7M en el ejercicio en curso) van como nota de pagos internos (decisión del dueño, 1/12).
   - **Mayores deudores** del último período, con la concentración marcada si el top-1 supera el 30 % de la deuda.
 - API: `GET /consulta/proveedores` (perfil del rango por proveedor: total, cantidad, categoría principal, efectivo declarado por `Caja: CAJA`, cuestiones abiertas por severidad con `detalle_cuestiones` para la ficha; refs de UF no clasifican) y `estado_financiero.saldo_cierre` en el detalle de liquidación (la caja de la lectura rápida). API 235 tests · web 66.
 

@@ -12,7 +12,8 @@ const LIQS = [
 ];
 
 const PROVEEDORES = {
-  rango: { desde: "2026-10", hasta: "2026-11" }, total_gasto: 1_200_000,
+  rango: { desde: "2026-10", hasta: "2026-11" }, total_gasto: 3_600_000,
+  interno: { total: 2_400_000, cantidad: 2 },
   proveedores: [
     { proveedor: "CROCAMO", total: 1_009_000, cantidad: 1, categoria_top: "ADMINISTRACION",
       efectivo: 1_009_000,
@@ -72,7 +73,10 @@ test("la página del ejercicio: lectura rápida, rubros, proveedores y deudores"
 
   // rubros con barra y porcentaje
   expect(screen.getByText("Gasto por rubro")).toBeInTheDocument();
-  expect(screen.getByText("84 %")).toBeInTheDocument(); // 1.009.000 / 1.200.000 del proveedor top
+  expect(screen.getByText("28 %")).toBeInTheDocument(); // 1.009.000 / 3.600.000 del proveedor top
+
+  // el consorcio mismo va aparte del ranking, como pagos internos
+  expect(screen.getByText(/Sueldos y movimientos internos del consorcio: \$ 2\.400\.000 en 2 renglones/)).toBeInTheDocument();
 
   // deudores con la concentración marcada (60 % ≥ 30 %)
   expect(screen.getByText(/concentra el 60 % de toda la deuda/)).toBeInTheDocument();

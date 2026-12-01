@@ -207,6 +207,7 @@ export interface ProveedorPerfil {
 export interface ProveedoresResp {
   rango: { desde: string | null; hasta: string | null };
   total_gasto: number;
+  interno: { total: number; cantidad: number };
   proveedores: ProveedorPerfil[];
 }
 

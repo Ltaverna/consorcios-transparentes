@@ -263,3 +263,25 @@ def test_proveedores_trae_el_detalle_de_las_cuestiones(db, auditor):
     assert crocamo["detalle_cuestiones"][0]["titulo"] == "Pago en efectivo"
     assert crocamo["detalle_cuestiones"][0]["severidad"] == "CRÍTICO"
     assert {"id", "severidad", "titulo", "estado"} == set(crocamo["detalle_cuestiones"][0])
+
+
+def test_proveedores_excluye_al_consorcio_mismo(db, auditor):
+    # los sueldos se liquidan a nombre del propio consorcio: no es un proveedor
+    liq = models.Liquidacion(periodo="2026-11", archivo_key="liquidaciones/2026-11.txt",
+                             estado="procesada", cuadra=True)
+    db.add(liq)
+    db.flush()
+    db.add_all([
+        models.Gasto(liquidacion_id=liq.id, n=1, categoria="SUELDOS Y CARGAS SOCIALES",
+                     proveedor="Consorcio RIVADAVIA 2069", concepto="Sueldo octubre", importe=2_194_878.0, pagos=[]),
+        models.Gasto(liquidacion_id=liq.id, n=2, categoria="SERVICIOS",
+                     proveedor="EDESUR", concepto="Electricidad", importe=1_554_056.0, pagos=[]),
+    ])
+    db.commit()
+    r = auditor.get("/consulta/proveedores?periodo_desde=2026-11&periodo_hasta=2026-11")
+    data = r.json()
+    nombres = [p["proveedor"] for p in data["proveedores"]]
+    assert nombres == ["EDESUR"]
+    assert data["interno"] == {"total": 2_194_878.0, "cantidad": 1}
+    # el total del gasto sigue siendo TODO el rango (proveedores + internos)
+    assert data["total_gasto"] == 3_748_934.0

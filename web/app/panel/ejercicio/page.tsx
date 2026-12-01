@@ -303,6 +303,13 @@ function CardProveedores({
           {datos.proveedores.length === 1 ? "1 proveedor" : `${datos.proveedores.length} proveedores`} · gasto total{" "}
           {moneda(datos.total_gasto)}
         </p>
+        {datos.interno && datos.interno.total > 0 && (
+          <p className="text-sm text-tinta-suave">
+            Sueldos y movimientos internos del consorcio: {moneda(datos.interno.total)} en{" "}
+            {datos.interno.cantidad === 1 ? "1 renglón" : `${datos.interno.cantidad} renglones`} — el consorcio
+            mismo no es un proveedor y va aparte del ranking.
+          </p>
+        )}
         {datos.proveedores.length === 0 ? (
           <p className="text-sm text-tinta-suave">Sin datos.</p>
         ) : (
