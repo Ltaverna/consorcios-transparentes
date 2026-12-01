@@ -333,11 +333,11 @@ RE_ROW = re.compile(r"^\s*(\d{1,3})\s+(LOC-?|PB-[A-Z]|\d{1,2}-[A-Z]|UC-\d{1,2})\
 RE_TOK = re.compile(r"\$ (-?[\d,]+\.\d{2})|(\d+\.\d{2})%")
 
 
-RE_CLASE = re.compile(r"(?<![A-Za-z.])([A-E])(?![A-Za-z.])")  # los puntos excluyen C.A.B.A.
+RE_CLASE = re.compile(r"(?<![A-Za-z.])([A-F])(?![A-Za-z.])")  # los puntos excluyen C.A.B.A.; desde 2026-11 existe la clase F
 
 
 def _class_positions(lines: list[str], row_idx: int) -> dict[str, int]:
-    """Posiciones (columna de caracteres) de las letras de clase (A..E) en el encabezado previo a la fila.
+    """Posiciones (columna de caracteres) de las letras de clase (A..F) en el encabezado previo a la fila.
 
     Desde 2026-10 las letras pueden venir repartidas en hasta 3 líneas (C arriba,
     B/E al medio, A/D abajo): se combinan las líneas contiguas hacia arriba."""
@@ -378,10 +378,13 @@ def _parse_unidades(lines: list[str], liq: Liquidacion) -> None:
             if not classes_hdr:
                 pos = _class_positions(lines[idx: idx + 12], 11) if idx + 12 <= len(lines) else {}
                 classes_hdr = sorted(pos, key=lambda k: pos[k])
-            # desde 2026-10 la tabla trae "1° Vto / 2° Vto" en lugar de "A Pagar":
-            # la identidad por fila usa el 1° vencimiento y el 2° se descarta
+            # desde 2026-10 la tabla trae "1° Vto / 2° Vto" en lugar de "A Pagar", y desde
+            # 2026-11, "1er/2do Venc hasta <fecha>": la identidad por fila usa el 1°
+            # vencimiento y el 2° se descarta. Ojo: el "2° Venc: <fecha>" del título lo
+            # traen todos los meses (también los de un solo vencimiento), así que la marca
+            # es el encabezado de la tabla: "2° Vto" (2026-10) o "2do Venc" (2026-11).
             if not dos_vtos:
-                dos_vtos = any(re.search(r"2\s*[°º]?\s*Vto", l) for l in lines[idx: idx + 12])
+                dos_vtos = any(re.search(r"2\s*[°º]?\s*Vto|2do\s+Venc", l) for l in lines[idx: idx + 12])
             continue
         if not in_section:
             continue

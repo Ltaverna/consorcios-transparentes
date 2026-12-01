@@ -100,6 +100,31 @@ def test_octubre_2026_cinco_clases_y_dos_vencimientos():
     assert liq.prorrateo_total["_deuda"] == 4855447.95
 
 
+def test_noviembre_2026_vencimientos_con_fecha():
+    """Noviembre 2026 renombró las columnas de vencimiento del estado de cuentas:
+    "1er/2do Venc hasta <fecha>" en lugar de "1°/2° Vto" (y estrenó la clase F del
+    arreglo de ascensor y calefacción de los pisos 10, 9 y 8). La detección no puede
+    depender del texto "2° Vto" ni confundirse con el "2° Venc: <fecha>" del título,
+    que traen todos los meses, también los de un solo vencimiento."""
+    liq = load("redconar_202611.txt")
+    assert liq.periodo == "Noviembre 2026"
+    assert liq.total_gastos == 24309842.05
+    assert liq.prorrateo_total["A"] == 20512710.00
+    assert liq.prorrateo_total["B"] == 605004.75
+    assert liq.prorrateo_total["D"] == 3873032.63
+    assert liq.prorrateo_total["F"] == 5003110.00
+    assert liq.prorrateo_total["_a_pagar"] == 36272418.91   # 1er Venc, no el 2°
+    assert liq.prorrateo_total["_pagos"] == 24727563.62
+    assert liq.prorrateo_total["_deuda"] == 5545552.21
+    assert liq.estado.saldo_cierre == 2266210.26
+    assert liq.patrimonial.a_cobrar == 36272418.91
+    assert liq.total_deudores == 5876284.55
+    # con el 2° vencimiento bien descartado, toda fila UF cierra la identidad y el
+    # cuadre del documento no falla ninguna verificación
+    assert not any("no cierra la identidad" in a for a in liq.avisos)
+    assert not [c for c in liq.checks if not c.ok]
+
+
 def test_noviembre_2025_gastos_de_liquidaciones_anteriores():
     """Noviembre 2025 pagó $149.000 devengados de la liquidación anterior (sección
     'PAGO DE GASTOS DE LIQUIDACIONES ANTERIORES'): los egresos del estado financiero

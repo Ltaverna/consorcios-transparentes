@@ -1,4 +1,4 @@
-# Estado del proyecto (24 de septiembre de 2026)
+# Estado del proyecto (1 de diciembre de 2026)
 
 > Este documento es la **bitácora**: qué se hizo en cada ciclo, qué se decidió y qué falta. La
 > documentación de referencia del sistema vive aparte:
@@ -6,6 +6,10 @@
 > [PIPELINE](PIPELINE.md) (del portal al índice) · [FUNCIONALIDADES](FUNCIONALIDADES.md) (qué hace) ·
 > [USO](USO.md) (cómo se usa) · [ANALISIS-RIVADAVIA-2069](ANALISIS-RIVADAVIA-2069.md) (qué encontró) ·
 > [reglas](reglas.md) · [DEPLOY](DEPLOY.md) · [MCP](MCP.md) / [MCP-TOKENS](MCP-TOKENS.md).
+
+## Ciclo formato 2026-11 e ingesta de noviembre (1/12/2026)
+- Noviembre 2026 estrenó en el estado de cuentas el encabezado "1er/2do Venc hasta `<fecha>`" (la detección de la cola con dos vencimientos buscaba el texto "2° Vto" de 2026-10) y la clase F "ARREG ASC Y CALFAC PISO 10,9,8" — la primera fuera del rango A-E del parser. La corrida diaria quedó `no_cuadra` (3 verificaciones del estado de cuentas fallando en todas las UFs). Dos fixes en `redconar.py`: la marca "2do Venc" y `RE_CLASE` extendida a A-F. Fixture real `redconar_202611.txt` + test. Motor: 170 tests.
+- Rebuild de api/worker/mcp y corrida del worker: liquidación 2026-11 **procesada con cuadre 30/30** y cruce de comprobantes de 64 documentos (18 hallazgos de cruce); 32 hallazgos en total, 5 CRÍTICOS: honorarios de administración de $1.009.000 facturados por Crocamo — su CUIT y domicilio en el padrón de proveedores coinciden con los de la administración Almazare — cobrados "Caja: CAJA, Forma: Efectivo"; dos pagos de CABRAL ROJAS ($500.000 y $420.000) a la cuenta de una tercera persona; y el FLOW de las cámaras a nombre del encargado. La serie 2026-01 → 2026-11 está completa y cuadrada al centavo. Todo pendiente de triage en el panel; el propietario no ve nada hasta que se publique.
 
 ## Ciclo auth Bearer del worker (24/09/2026)
 - El worker de sincronización le hablaba a la API por su URL pública (`api-consorcio.neuralcore.dev`) y
