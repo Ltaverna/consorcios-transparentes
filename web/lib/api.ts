@@ -99,6 +99,7 @@ export interface LiquidacionDetalle extends LiquidacionResumen {
   checks_mal: number;
   checks: Check[];
   totales_categoria: Record<string, number>;
+  estado_financiero?: { saldo_cierre: number | null };
   gastos: GastoFila[];
 }
 
@@ -191,6 +192,28 @@ export interface GrupoAgregado {
   total: number;
   cantidad: number;
   variacion: number | null;
+}
+
+export interface ProveedorPerfil {
+  proveedor: string;
+  total: number;
+  cantidad: number;
+  categoria_top: string;
+  efectivo: number;
+  cuestiones: Record<string, number>;
+  detalle_cuestiones: { id: number; severidad: string; titulo: string; estado: string }[];
+}
+
+export interface ProveedoresResp {
+  rango: { desde: string | null; hasta: string | null };
+  total_gasto: number;
+  proveedores: ProveedorPerfil[];
+}
+
+export interface DeudoresResp {
+  periodo: string;
+  deudores: { uf: number; piso_depto: string; propietario: string; deuda: number; meses_equivalentes: number | null }[];
+  total: number;
 }
 
 export interface StatsTransparencia {
@@ -380,6 +403,19 @@ export const api = {
     if (filtros?.periodo_hasta) params.set("periodo_hasta", filtros.periodo_hasta);
     if (filtros?.importe_min !== undefined) params.set("importe_min", String(filtros.importe_min));
     return pedir<{ grupos: GrupoAgregado[] }>(`/consulta/agregados?${params.toString()}`);
+  },
+
+  perfilesProveedores(periodo_desde?: string, periodo_hasta?: string) {
+    const params = new URLSearchParams();
+    if (periodo_desde) params.set("periodo_desde", periodo_desde);
+    if (periodo_hasta) params.set("periodo_hasta", periodo_hasta);
+    const qs = params.toString();
+    return pedir<ProveedoresResp>(`/consulta/proveedores${qs ? `?${qs}` : ""}`);
+  },
+
+  deudoresConsulta(periodo?: string) {
+    const qs = periodo ? `?periodo=${periodo}` : "";
+    return pedir<DeudoresResp>(`/consulta/deudores${qs}`);
   },
 
   indiceTransparencia(desde?: string, hasta?: string) {

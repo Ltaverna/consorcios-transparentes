@@ -6,7 +6,7 @@ import unicodedata
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 
-from .. import embeddings, models, security
+from .. import analitica, embeddings, models, security
 from ..db import get_db
 from ..texto import extraer_texto, fragmento_relevante
 
@@ -127,6 +127,59 @@ def deudores(periodo: str | None = None, db: Session = Depends(get_db),
     ds.sort(key=lambda d: -d["deuda"])
     return {"periodo": liq.periodo, "deudores": ds,
             "total": round(sum(d["deuda"] for d in ds), 2)}
+
+
+@router.get("/proveedores")
+def proveedores(periodo_desde: str | None = None, periodo_hasta: str | None = None,
+                db: Session = Depends(get_db), s: dict = Depends(_EQUIPO)):
+    """Perfil de proveedores del rango (spec 2026-12-01-proveedores-deudores): total pagado,
+    categoría principal, efectivo declarado y cuestiones abiertas por severidad, para
+    pestañarlos como en la asamblea pero con las cuestiones al lado del monto."""
+    pares = _query_gastos(db, periodo_desde=periodo_desde, periodo_hasta=periodo_hasta)
+    grupos: dict[str, dict] = {}
+    periodos: set[str] = set()
+    for g, per in pares:
+        periodos.add(per)
+        it = grupos.setdefault(g.proveedor, {
+            "proveedor": g.proveedor, "total": 0.0, "cantidad": 0, "efectivo": 0.0,
+            "categorias": {},
+            "cuestiones": {sev: 0 for sev in analitica.SEVERIDADES},
+            "detalle_cuestiones": [],
+        })
+        it["total"] += g.importe
+        it["cantidad"] += 1
+        it["categorias"][g.categoria] = it["categorias"].get(g.categoria, 0.0) + g.importe
+        pagos = g.pagos or []
+        if any((p.get("caja") or "").upper() == "CAJA"
+               or (p.get("forma") or "").lower().startswith("efectivo") for p in pagos):
+            it["efectivo"] += g.importe
+    # cuestiones abiertas por proveedor: hallazgo.refs (números de gasto) → gasto → proveedor
+    hs = (db.query(models.Hallazgo)
+            .join(models.Liquidacion)
+            .filter(models.Hallazgo.estado.in_(analitica.ABIERTOS),
+                    models.Hallazgo.liquidacion_id.in_({g.liquidacion_id for g, _ in pares})))
+    gastos_por_n = {(g.liquidacion_id, g.n): g.proveedor for g, _ in pares}
+    for h in hs:
+        if h.regla in analitica.REGLAS_REFS_UF:
+            continue
+        for r in (h.refs or []):
+            if isinstance(r, str) and r.isdigit():
+                prov = gastos_por_n.get((h.liquidacion_id, int(r)))
+                if prov in grupos:
+                    grupos[prov]["cuestiones"][h.severidad] += 1
+                    grupos[prov]["detalle_cuestiones"].append(
+                        {"id": h.id, "severidad": h.severidad, "titulo": h.titulo, "estado": h.estado})
+    filas = []
+    for it in sorted(grupos.values(), key=lambda x: -x["total"]):
+        categorias = it.pop("categorias")
+        it["categoria_top"] = max(categorias, key=categorias.get, default="") or ""
+        it["total"] = round(it["total"], 2)
+        it["efectivo"] = round(it["efectivo"], 2)
+        filas.append(it)
+    return {"rango": {"desde": min(periodos) if periodos else periodo_desde,
+                     "hasta": max(periodos) if periodos else periodo_hasta},
+            "total_gasto": round(sum(f["total"] for f in filas), 2),
+            "proveedores": filas}
 
 
 @router.get("/agregados")

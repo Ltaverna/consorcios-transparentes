@@ -184,3 +184,82 @@ def test_consulta_es_solo_del_equipo(db, auditor, cliente):
     assert cliente.get("/consulta/agregados?por=proveedor").status_code == 403
     assert cliente.get("/consulta/comprobantes?q=x").status_code == 403
     assert cliente.get("/consulta/deudores").status_code == 403
+
+
+def test_proveedores_perfil_del_rango(db, auditor):
+    liq = models.Liquidacion(periodo="2026-06", archivo_key="liquidaciones/2026-06.txt",
+                             estado="procesada", cuadra=True)
+    db.add(liq)
+    db.flush()
+    db.add_all([
+        models.Gasto(liquidacion_id=liq.id, n=1, categoria="MANTENIMIENTOS EN UNIDADES",
+                     proveedor="PEÑALOZA", concepto="Calefacción", importe=3_000_000.0, pagos=[]),
+        models.Gasto(liquidacion_id=liq.id, n=2, categoria="MANTENIMIENTOS EN UNIDADES",
+                     proveedor="PEÑALOZA", concepto="Columna F", importe=2_000_000.0, pagos=[]),
+        models.Gasto(liquidacion_id=liq.id, n=3, categoria="LIMPIEZA",
+                     proveedor="EMPRESA LIMPIEZA SRL", concepto="Mensual", importe=500_000.0, pagos=[]),
+    ])
+    db.add_all([
+        models.Hallazgo(liquidacion_id=liq.id, clave="p1", regla="comprobantes", severidad="CRÍTICO",
+                        titulo="Pago a tercero", refs=["1"], estado="pendiente"),
+        models.Hallazgo(liquidacion_id=liq.id, clave="p2", regla="comprobantes", severidad="ALTO",
+                        titulo="Otra cuestión", refs=["2"], estado="respondido"),
+        models.Hallazgo(liquidacion_id=liq.id, clave="p3", regla="morosidad", severidad="ALTO",
+                        titulo="Deuda de una UF", refs=["1"], estado="pendiente"),
+        models.Hallazgo(liquidacion_id=liq.id, clave="p4", regla="comprobantes", severidad="MEDIO",
+                        titulo="Resuelta", refs=["3"], estado="cerrado"),
+    ])
+    db.commit()
+
+    r = auditor.get("/consulta/proveedores?periodo_desde=2026-06&periodo_hasta=2026-06")
+    assert r.status_code == 200
+    data = r.json()
+    top = data["proveedores"][0]
+    assert {"proveedor", "total", "cantidad", "categoria_top", "efectivo", "cuestiones"} <= set(top)
+    # PEÑALOZA encabeza por total; respondido sigue siendo abierto, la morosidad (refs=UF) y la
+    # resuelta no cuentan
+    assert top["proveedor"] == "PEÑALOZA" and top["cantidad"] == 2
+    assert top["categoria_top"] == "MANTENIMIENTOS EN UNIDADES"
+    assert top["cuestiones"]["CRÍTICO"] == 1 and top["cuestiones"]["ALTO"] == 1
+    assert data["total_gasto"] == 5_500_000.0
+    assert abs(sum(p["total"] for p in data["proveedores"]) - data["total_gasto"]) < 0.01
+    limp = next(p for p in data["proveedores"] if "LIMPIEZA" in p["proveedor"])
+    assert limp["cuestiones"]["MEDIO"] == 0
+
+
+def test_proveedores_efectivo_cuenta_solo_caja(db, auditor):
+    liq = models.Liquidacion(periodo="2026-09", archivo_key="liquidaciones/2026-09.txt",
+                             estado="procesada", cuadra=True)
+    db.add(liq)
+    db.flush()
+    db.add_all([
+        models.Gasto(liquidacion_id=liq.id, n=1, categoria="ADMINISTRACION",
+                     proveedor="CROCAMO", concepto="Honorarios", importe=1000.0,
+                     pagos=[{"fecha": "2026-09-30", "importe": 1000.0, "caja": "CAJA", "forma": "Efectivo"}]),
+        models.Gasto(liquidacion_id=liq.id, n=2, categoria="SERVICIOS",
+                     proveedor="EDESUR", concepto="Electricidad", importe=500.0,
+                     pagos=[{"fecha": "2026-09-30", "importe": 500.0, "caja": "BANCO", "forma": "Débito automático"}]),
+    ])
+    db.commit()
+    r = auditor.get("/consulta/proveedores?periodo_desde=2026-09&periodo_hasta=2026-09")
+    data = r.json()
+    crocamo = next(p for p in data["proveedores"] if p["proveedor"] == "CROCAMO")
+    edesur = next(p for p in data["proveedores"] if p["proveedor"] == "EDESUR")
+    assert crocamo["efectivo"] == 1000.0 and edesur["efectivo"] == 0.0
+
+
+def test_proveedores_trae_el_detalle_de_las_cuestiones(db, auditor):
+    liq = models.Liquidacion(periodo="2026-10", archivo_key="liquidaciones/2026-10.txt",
+                             estado="procesada", cuadra=True)
+    db.add(liq)
+    db.flush()
+    db.add(models.Gasto(liquidacion_id=liq.id, n=1, categoria="ADMINISTRACION",
+                        proveedor="CROCAMO", concepto="Honorarios", importe=1_009_000.0, pagos=[]))
+    db.add(models.Hallazgo(liquidacion_id=liq.id, clave="d1", regla="efectivo", severidad="CRÍTICO",
+                           titulo="Pago en efectivo", refs=["1"], estado="pendiente"))
+    db.commit()
+    r = auditor.get("/consulta/proveedores")
+    crocamo = next(p for p in r.json()["proveedores"] if p["proveedor"] == "CROCAMO")
+    assert crocamo["detalle_cuestiones"][0]["titulo"] == "Pago en efectivo"
+    assert crocamo["detalle_cuestiones"][0]["severidad"] == "CRÍTICO"
+    assert {"id", "severidad", "titulo", "estado"} == set(crocamo["detalle_cuestiones"][0])

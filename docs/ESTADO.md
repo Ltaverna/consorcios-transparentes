@@ -6,6 +6,14 @@
 > [USO](USO.md) (cómo se usa) · [ANALISIS-RIVADAVIA-2069](ANALISIS-RIVADAVIA-2069.md) (qué encontró) ·
 > [reglas](reglas.md) · [DEPLOY](DEPLOY.md) · [MCP](MCP.md) / [MCP-TOKENS](MCP-TOKENS.md).
 
+## Pestaña Ejercicio (1/12/2026)
+- Nueva pestaña del panel `/panel/ejercicio` (spec `2026-12-01-proveedores-deudores-design.md`): el análisis del ejercicio en un solo lugar, formato de la pestaña «Análisis» de la asamblea profundizado con lo que el panel tiene y la asamblea no. **Defaultea al ejercicio en curso** (chips para cambiar):
+  - **Lectura rápida**: meses analizados, gasto total con promedio mensual, rubro mayor, proveedor mayor (con efectivo declarado), deuda abierta con su mayor deudor en meses, disponibilidades al cierre contra el gasto mensual.
+  - **Gasto por rubro** con barras (top 8 + resto).
+  - **Proveedores del ejercicio**: ranking con % del gasto, efectivo en rojo y cuestiones abiertas por severidad; fila expandible con sus gastos del rango y sus cuestiones con link al hallazgo.
+  - **Mayores deudores** del último período, con la concentración marcada si el top-1 supera el 30 % de la deuda.
+- API: `GET /consulta/proveedores` (perfil del rango por proveedor: total, cantidad, categoría principal, efectivo declarado por `Caja: CAJA`, cuestiones abiertas por severidad con `detalle_cuestiones` para la ficha; refs de UF no clasifican) y `estado_financiero.saldo_cierre` en el detalle de liquidación (la caja de la lectura rápida). API 235 tests · web 66.
+
 ## Ciclo completitud + índice legible (1/12/2026)
 - **Verificación de completitud de comprobantes**: backfill `--desde 2025-10` re-listando los 14
   meses contra el portal y re-descargando todos los adjuntos: los conteos por mes coinciden 1:1
