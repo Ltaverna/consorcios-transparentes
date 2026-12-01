@@ -260,36 +260,43 @@ test("si parte del lote falla, los fallidos quedan seleccionados para reintentar
 
 test("el filtro rápido por ejercicio deja solo los hallazgos del ejercicio elegido", async () => {
   // dos ejercicios: 2026-08 (2025-2026) y 2026-11 (2026-2027, en curso)
-  conApi([
+  const filasEjercicio = [
     { id: 1, liquidacion_id: 1, periodo: "2026-08", regla: "efectivo", origen: "liquidacion",
       severidad: "ALTO", area: "Caja", titulo: "68 % de la liquidez en efectivo", monto: 6700000,
+      estado: "preguntado", publicado: false },
+    { id: 3, liquidacion_id: 1, periodo: "2026-08", regla: "comprobantes", origen: "comprobantes",
+      severidad: "CRÍTICO", area: "Comprobantes", titulo: "Factura sin CAE", monto: 120000,
+      estado: "cerrado", publicado: true },
+    { id: 4, liquidacion_id: 1, periodo: "2026-08", regla: "efectivo", origen: "liquidacion",
+      severidad: "CRÍTICO", area: "Caja", titulo: "Efectivo de la administradora", monto: 775799,
       estado: "pendiente", publicado: false },
     { id: 2, liquidacion_id: 2, periodo: "2026-11", regla: "comprobantes", origen: "comprobantes",
       severidad: "CRÍTICO", area: "Comprobantes", titulo: "Honorarios de administración en efectivo", monto: 1009000,
       estado: "pendiente", publicado: false },
-  ]);
+  ];
   servidor.use(
-    http.get(`${API}/hallazgos`, () => HttpResponse.json([
-      { id: 1, liquidacion_id: 1, periodo: "2026-08", regla: "efectivo", origen: "liquidacion",
-        severidad: "ALTO", area: "Caja", titulo: "68 % de la liquidez en efectivo", monto: 6700000,
-        estado: "pendiente", publicado: false },
-      { id: 2, liquidacion_id: 2, periodo: "2026-11", regla: "comprobantes", origen: "comprobantes",
-        severidad: "CRÍTICO", area: "Comprobantes", titulo: "Honorarios de administración en efectivo", monto: 1009000,
-        estado: "pendiente", publicado: false },
-    ])),
+    http.get(`${API}/hallazgos`, () => HttpResponse.json(filasEjercicio)),
     http.get(`${API}/liquidaciones`, () => HttpResponse.json([
       { id: 1, periodo: "2026-08", estado: "procesada", cuadra: true, sistema: "redconar", error: "" },
       { id: 2, periodo: "2026-11", estado: "procesada", cuadra: true, sistema: "redconar", error: "" },
     ])),
   );
   render(<HallazgosPage />);
-  // ambos ejercicios como chips, el en curso primero y marcado
+  // ambos ejercicios como chips, el en curso primero y marcado; KPIs globales al abrir
   expect(await screen.findByRole("button", { name: "2026-2027 · en curso" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "2025-2026" })).toBeInTheDocument();
+  expect(screen.getByText("Críticos")).toBeInTheDocument();
+  expect(screen.getByText("3")).toBeInTheDocument();          // 3 críticos en total
   await userEvent.click(screen.getByRole("button", { name: "2026-2027 · en curso" }));
-  expect(screen.getByText(/Mostrando 1 de 2 hallazgos/)).toBeInTheDocument();
+  // la lista queda solo en el ejercicio elegido…
+  expect(screen.getByText(/Mostrando 1 de 4 hallazgos/)).toBeInTheDocument();
   expect(screen.queryByText(/68 % de la liquidez/)).not.toBeInTheDocument();
   expect(screen.getByText(/Honorarios de administración/)).toBeInTheDocument();
+  // …y los KPIs siguen el contexto: 1 crítico, 1 pendiente, 0 publicados, con la etiqueta del ejercicio
+  expect(screen.getByText("Críticos · 2026-2027")).toBeInTheDocument();
+  expect(screen.getByText("Pendientes · 2026-2027")).toBeInTheDocument();
+  expect(screen.getByText("Publicados · 2026-2027")).toBeInTheDocument();
+  expect(screen.queryByText("3")).not.toBeInTheDocument();
   // y la URL lleva el filtro
   await vi.waitFor(() =>
     expect(navegacion.replace.mock.lastCall?.[0]).toContain("ejercicio=2026-2027")

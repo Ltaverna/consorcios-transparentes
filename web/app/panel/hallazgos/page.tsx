@@ -227,10 +227,18 @@ function ContenidoHallazgos() {
 
   const totalFiltrado = filtradas.reduce((suma, f) => suma + f.monto, 0);
 
-  // KPIs sobre el total, no sobre lo filtrado: siempre significan lo mismo.
-  const criticos = filas.filter((f) => f.severidad === "CRÍTICO").length;
-  const pendientes = filas.filter((f) => f.estado === "pendiente").length;
-  const publicados = filas.filter((f) => f.publicado).length;
+  // KPIs sobre el ejercicio elegido (el contexto temporal que se mira); el resto de los
+  // filtros no los mueve: dentro del contexto significan siempre lo mismo.
+  const baseKpis = useMemo(
+    () => (ejerciciosElegidos.length === 0
+      ? filas
+      : filas.filter((f) => ejerciciosElegidos.includes(ejercicioDe(f.periodo)))),
+    [filas, ejerciciosElegidos]
+  );
+  const criticos = baseKpis.filter((f) => f.severidad === "CRÍTICO").length;
+  const pendientes = baseKpis.filter((f) => f.estado === "pendiente").length;
+  const publicados = baseKpis.filter((f) => f.publicado).length;
+  const sufijoEjercicio = ejerciciosElegidos.length ? ` · ${ejerciciosElegidos.join(", ")}` : "";
 
   // Tras un triage en el drawer: la fila se actualiza en memoria y la recarga
   // corre en segundo plano (la lista nunca se desmonta ni pierde el scroll).
@@ -300,9 +308,9 @@ function ContenidoHallazgos() {
       <h1 className="font-titulos text-xl font-bold">Hallazgos</h1>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <Kpi etiqueta="Críticos" valor={String(criticos)} tono={criticos > 0 ? "critico" : "normal"} />
-        <Kpi etiqueta="Pendientes" valor={String(pendientes)} />
-        <Kpi etiqueta="Publicados" valor={String(publicados)} tono="exito" />
+        <Kpi etiqueta={`Críticos${sufijoEjercicio}`} valor={String(criticos)} tono={criticos > 0 ? "critico" : "normal"} />
+        <Kpi etiqueta={`Pendientes${sufijoEjercicio}`} valor={String(pendientes)} />
+        <Kpi etiqueta={`Publicados${sufijoEjercicio}`} valor={String(publicados)} tono="exito" />
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
