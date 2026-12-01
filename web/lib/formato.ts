@@ -32,6 +32,22 @@ export const COMPONENTES_INDICE: { clave: string; etiqueta: string }[] = [
 ];
 
 /**
+ * Escala interpretativa del índice de transparencia: rangos con nombre para que el
+ * número se pueda leer sin conocer la fórmula (acordada con el dueño, 1/12/2026).
+ */
+export const ESCALA_INDICE: { desde: number; etiqueta: string; tono: "exito" | "medio" | "alerta" | "critico" }[] = [
+  { desde: 80, etiqueta: "Transparente", tono: "exito" },
+  { desde: 50, etiqueta: "Con deudas de información", tono: "medio" },
+  { desde: 30, etiqueta: "Poco transparente", tono: "alerta" },
+  { desde: 0, etiqueta: "Opaco", tono: "critico" },
+];
+
+/** La etiqueta y el tono del rango al que cae un índice (0-100). */
+export function interpretacionIndice(v: number) {
+  return ESCALA_INDICE.find((e) => v >= e.desde) ?? ESCALA_INDICE[ESCALA_INDICE.length - 1];
+}
+
+/**
  * Formatea los puntos de un componente del índice: un decimal, coma decimal (es-AR).
  */
 export function puntosIndice(v: number): string {

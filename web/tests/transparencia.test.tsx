@@ -25,7 +25,12 @@ const INDICE = {
     },
     penalizacion: { criticos_abiertos: 36, por_critico: 2, tope: 25, puntos: 25 },
   },
-  periodos: [{ periodo: "2026-08", indice: 62, pct_trazable: 0.62, pct_con_factura: 0.81,
+  periodos: [{ periodo: "2026-07", indice: 55, pct_trazable: 0.55, pct_con_factura: 0.78,
+               pct_pago_respaldado: 0.65, dinero_total: 900, dinero_verificado: 495,
+               dinero_con_factura: 702, dinero_pago_respaldado: 585,
+               gastos_por_estado: { verificado: { cantidad: 8, importe: 495 } },
+               hallazgos_abiertos: { "CRÍTICO": 1, ALTO: 2, MEDIO: 3, BAJO: 0 }, hallazgos_resueltos: 4 },
+             { periodo: "2026-08", indice: 62, pct_trazable: 0.62, pct_con_factura: 0.81,
                pct_pago_respaldado: 0.7, dinero_total: 1000, dinero_verificado: 620,
                dinero_con_factura: 810, dinero_pago_respaldado: 700,
                gastos_por_estado: { verificado: { cantidad: 10, importe: 620 }, requiere_explicacion: { cantidad: 3, importe: 100 }, anomalia: { cantidad: 2, importe: 150 }, inconsistencia: { cantidad: 1, importe: 80 }, sin_informacion: { cantidad: 1, importe: 50 } },
@@ -46,9 +51,19 @@ test("muestra el índice, las métricas y el drill-down", async () => {
   );
   render(<PaginaTransparencia />);
   // /^62$/ y no /62/: los importes de las barras y la tabla ($ 620) también contienen "62".
-  expect(await screen.findByText(/^62$/)).toBeInTheDocument();
+  // Con la trayectoria hay dos: el índice grande y la fila del período.
+  const sesentaYDos = await screen.findAllByText(/^62$/);
+  expect(sesentaYDos.length).toBeGreaterThanOrEqual(2);
   expect(await screen.findByText(/ROTH/)).toBeInTheDocument();
   expect(screen.getByText(/transferencia sin respaldo/)).toBeInTheDocument();
+
+  // Escala interpretativa: 62 cae en "Con deudas de información".
+  expect(screen.getByText("Con deudas de información")).toBeInTheDocument();
+
+  // Trayectoria del ejercicio: julio (55) → agosto (62), delta +7 en verde.
+  expect(screen.getByText("Trayectoria del ejercicio")).toBeInTheDocument();
+  expect(screen.getByText("+7")).toBeInTheDocument();
+  expect(screen.getAllByText("2026-07").length).toBeGreaterThanOrEqual(2); // fila y opción del select
 
   // Desglose del índice compuesto: tabla de componentes con etiquetas en español.
   expect(screen.getByText("Documentación")).toBeInTheDocument();

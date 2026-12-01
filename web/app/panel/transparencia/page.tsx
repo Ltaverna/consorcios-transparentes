@@ -7,7 +7,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { COMPONENTES_INDICE, cuentaPenalizacion, mensajeError, moneda, puntosIndice } from "@/lib/formato";
+import { COMPONENTES_INDICE, cuentaPenalizacion, interpretacionIndice, mensajeError, moneda, puntosIndice } from "@/lib/formato";
 import { api, type IndiceTransparencia, type StatsTransparencia, type GastoConEstado } from "@/lib/api";
 import { ChipEstadoGasto } from "@/components/estado-gasto";
 import { ChipSeveridad } from "@/components/severidad";
@@ -22,6 +22,13 @@ function porcentaje(v: number): string {
 }
 
 // ---- sub-componentes
+
+const TONOS_INTERPRETACION: Record<string, string> = {
+  exito: "bg-emerald-50 text-emerald-800 border-emerald-200",
+  medio: "bg-amber-50 text-amber-800 border-amber-200",
+  alerta: "bg-orange-50 text-orange-800 border-orange-200",
+  critico: "bg-red-50 text-[#B42318] border-red-200",
+};
 
 function Barra({ etiqueta, pct, importe }: { etiqueta: string; pct: number; importe: number }) {
   return (
@@ -42,8 +49,45 @@ function Barra({ etiqueta, pct, importe }: { etiqueta: string; pct: number; impo
   );
 }
 
+function TrayectoriaEjercicio({ periodos }: { periodos: StatsTransparencia[] }) {
+  const filas = periodos.filter((p) => p.periodo);
+  if (filas.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-2">
+      <span className="text-xs uppercase tracking-wide text-tinta-suave">Trayectoria del ejercicio</span>
+      <div className="flex flex-col gap-1.5">
+        {filas.map((p, i) => {
+          const delta = i > 0 ? p.indice - filas[i - 1].indice : null;
+          return (
+            <div key={p.periodo} className="flex items-center gap-3 text-sm">
+              <span className="w-16 tabular-nums text-tinta-suave">{p.periodo}</span>
+              <div className="h-2 flex-1 rounded-full bg-[#E2E8F0]">
+                <div
+                  className="h-2 rounded-full bg-[#123A5C]"
+                  style={{ width: `${Math.min(100, Math.max(0, p.indice))}%` }}
+                />
+              </div>
+              <span className="w-8 text-right font-semibold tabular-nums">{p.indice}</span>
+              <span className="w-10 text-right text-xs tabular-nums">
+                {delta === null ? (
+                  <span className="text-tinta-suave">—</span>
+                ) : (
+                  <span className={delta >= 0 ? "text-emerald-700" : "text-[#B42318]"}>
+                    {delta >= 0 ? `+${delta}` : delta}
+                  </span>
+                )}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function CardIndice({ datos }: { datos: IndiceTransparencia }) {
   const t = datos.totales;
+  const interpretacion = interpretacionIndice(datos.indice);
   return (
     <Card>
       <CardHeader>
@@ -53,6 +97,14 @@ function CardIndice({ datos }: { datos: IndiceTransparencia }) {
         <div className="flex items-baseline gap-3">
           <span className="font-titulos text-5xl font-bold tabular-nums">{datos.indice}</span>
           <span className="text-tinta-suave">/ 100</span>
+          <span
+            className={cn(
+              "rounded-full border px-2.5 py-0.5 text-sm font-medium",
+              TONOS_INTERPRETACION[interpretacion.tono]
+            )}
+          >
+            {interpretacion.etiqueta}
+          </span>
           <span className="ml-auto text-sm text-tinta-suave tabular-nums">
             {datos.rango.desde} → {datos.rango.hasta}
           </span>
@@ -67,6 +119,7 @@ function CardIndice({ datos }: { datos: IndiceTransparencia }) {
           <Barra etiqueta="Con factura adjunta" pct={t.pct_con_factura} importe={t.dinero_con_factura} />
           <Barra etiqueta="Pagos respaldados" pct={t.pct_pago_respaldado} importe={t.dinero_pago_respaldado} />
         </div>
+        <TrayectoriaEjercicio periodos={datos.periodos} />
         {t.componentes ? (
           <div className="flex flex-col gap-2">
             <table className="w-full text-sm">

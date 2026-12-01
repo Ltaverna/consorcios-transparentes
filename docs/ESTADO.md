@@ -6,6 +6,24 @@
 > [USO](USO.md) (cómo se usa) · [ANALISIS-RIVADAVIA-2069](ANALISIS-RIVADAVIA-2069.md) (qué encontró) ·
 > [reglas](reglas.md) · [DEPLOY](DEPLOY.md) · [MCP](MCP.md) / [MCP-TOKENS](MCP-TOKENS.md).
 
+## Ciclo completitud + índice legible (1/12/2026)
+- **Verificación de completitud de comprobantes**: backfill `--desde 2025-10` re-listando los 14
+  meses contra el portal y re-descargando todos los adjuntos: los conteos por mes coinciden 1:1
+  con lo ya ingestado (85/83/90/72/71/86/63/75/58/68/84/85/83 + nov 64) — no falta ningún
+  comprobante subido por la administración; los "sin adjuntos" que quedan es porque no los subió.
+  Nota técnica: el portal re-genera los PDF en cada descarga (bytes distintos), así que el hash
+  determinista del ZIP cambia siempre y el worker re-subirá el período corriente a diario. Endurecimiento
+  futuro anotado: comparar por nombre+tamaño de archivos en vez de bytes.
+- **Embeddings**: la `CT_EMBEDDINGS_API_KEY` de `api/.env` estaba vencida (OpenAI 401, por eso
+  estaba comentada); se apuntó a la `OPENAI_API_KEY` del `.env` raíz (verificada) y se corrió el
+  backfill: 1.056 + 58 embebidos, quedan 11 NULL (documentos sin texto extraíble). La búsqueda
+  semántica y la tool MCP `buscar_semantico` vuelven a responder.
+- **Índice de transparencia legible**: escala interpretativa junto al número (≥80 «Transparente»,
+  50-79 «Con deudas de información», 30-49 «Poco transparente», <30 «Opaco»; hoy: nov 38 y oct 51)
+  y trayectoria mensual del ejercicio en el panel (oct 51 → nov 44, con delta). El clasificador se
+  validó contra noviembre: los $2,44M de los 4 CRÍTICOS caen en «inconsistencia» y no cuentan como
+  trazables ni respaldados. Web 65 tests.
+
 ## Ciclo auditoría del cruce + ejercicio contable (1/12/2026)
 - El panel pasa a un auditor del consejo: revisión completa de los 567 hallazgos de la base
   para no mostrar información falsa. Tres defectos del cruce corregidos en `comprobantes.py`,
