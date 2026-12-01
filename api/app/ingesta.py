@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from ct.comprobantes import cargar_manifiesto_redconar, cruzar
 from ct.escritura import evaluar_escritura, parsear_porcentuales
 from ct.historia import evaluar_historia
-from ct.model import Liquidacion as LiqMotor
+from ct.model import Liquidacion as LiqMotor, inicio_ejercicio
 from ct.redconar import parse_pdf, parse_text
 from ct.rules import Config, Hallazgo as HallazgoMotor, evaluar
 
@@ -104,11 +104,15 @@ def cargar_anterior(db: Session, storage, periodo: str) -> LiqMotor | None:
 
 
 def cargar_serie(db: Session, storage, periodo: str) -> list[LiqMotor]:
-    """Liquidaciones procesadas/publicadas anteriores al período, ascendente. Un mes que
-    falle al parsear se saltea con warning: mejor una serie incompleta que ninguna (mismo
-    criterio que cargar_anterior)."""
+    """Liquidaciones procesadas/publicadas anteriores al período, ascendente, y solo del
+    MISMO ejercicio (octubre → septiembre): las reglas históricas de salto y concentración
+    comparan dentro del ejercicio contable; los duplicados de documentos entre meses siguen
+    cruzando ejercicios (usan docs_previos, sin filtro). Un mes que falle al parsear se
+    saltea con warning: mejor una serie incompleta que ninguna (mismo criterio que
+    cargar_anterior)."""
     filas = (db.query(models.Liquidacion)
                .filter(models.Liquidacion.periodo < periodo,
+                       models.Liquidacion.periodo >= inicio_ejercicio(periodo),
                        models.Liquidacion.estado.in_(("procesada", "publicada")))
                .order_by(models.Liquidacion.periodo).all())
     out = []

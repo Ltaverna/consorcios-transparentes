@@ -1,6 +1,8 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+from ct.model import ejercicio_de
+
 from .. import analitica, models, security
 from ..db import get_db
 
@@ -9,8 +11,24 @@ ROLES = ("auditor", "consejo", "moderador", "propietario")
 
 
 @router.get("/indice")
-def indice(desde: str = "", hasta: str = "", db: Session = Depends(get_db),
+def indice(desde: str = "", hasta: str = "", ejercicio: str = "",
+           db: Session = Depends(get_db),
            s: dict = Depends(security.requiere(*ROLES))):
+    if ejercicio:
+        # el ejercicio va de octubre a septiembre ('2026-2027' → 2026-10 … 2027-09)
+        try:
+            ini, fin = ejercicio.split("-")
+            desde, hasta = f"{ini}-10", f"{fin}-09"
+        except ValueError:
+            raise HTTPException(422, "El ejercicio debe ser AAAA-AAAA, por ejemplo 2026-2027")
+    elif not (desde or hasta):
+        # sin rango explícito: el ejercicio del período más reciente (el en curso)
+        ultima = (db.query(models.Liquidacion.periodo)
+                    .filter(models.Liquidacion.estado.in_(("procesada", "publicada")))
+                    .order_by(models.Liquidacion.periodo.desc()).first())
+        if ultima:
+            ini, fin = ejercicio_de(ultima[0]).split("-")
+            desde, hasta = f"{ini}-10", f"{fin}-09"
     return analitica.metricas(db, desde, hasta, solo_publicado=s["rol"] == "propietario")
 
 

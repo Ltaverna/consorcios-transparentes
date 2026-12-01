@@ -252,3 +252,170 @@ def test_nombre_fuera_de_email_sigue_vinculando(monkeypatch):
     assert nombre_vinculado("Titular: Escuredo Luisa", {"Escuredo Luisa": "propietario de UC-13"})
     hs = _cruzar_con_factura(monkeypatch, None, "FACTURA\nTitular: Escuredo Luisa\nCAE: 75123456789012\n")
     assert any(h.area == "Gasto ajeno al consorcio" and "Escuredo" in h.titulo for h in hs)
+
+
+# ------------------------------------------------------------------ tipos de comprobante (2026) y pagos agrupados
+# Números y layouts reales: listado del Galicia (noviembre), VEP de ARCA (marzo),
+# recibo de haberes de octubre y transferencia MercadoPago (julio).
+
+TEXTO_LISTADO_GALICIA = """Office Banking
+Movimientos de CC $ 0017758-6 001-1
+CBU: 0070001620000017758619
+
+    Fecha            Descripción                                  Débitos           Créditos               Saldos
+    21/10/2026       SERVICIO ACREDITAMIENTO DE HABERES   - $ 3.400.000,00                           $ 106.404,25
+    11/11/2026       TRANSFERENCIA DE TERCEROS                                + $ 85.371,09         $ 11.450.063,52
+    20/11/2026       TRF INMED PROVEED                   - $ 160.000,00                           $ 1.503.397,33
+"""
+
+TEXTO_VEP_ARCA = """Office Banking
+Detalle de movimiento
+Transf. Afip
+Fecha de preparación               Tipo de movimiento   Importe
+11/03/2026                         Débito               $ 2.152.813,46
+Cuenta débito
+Cuenta Corriente $ N° 0017758-6 001-1
+Leyendas adicionales
+1550175633
+Número de comprobante
+550175633
+Salvo error u omisión (S.E.U.O.)
+"""
+
+TEXTO_RECIBO_HABERES = """                                                                       Recibo de Haberes Ley 20.744
+CONSORCIO DE PROP. AV. RIVADAVIA 2067 /69 /71
+C.U.I.T. EMPRESA: 30-60039145-9
+ Q.                    MES / AÑO          APELLIDO Y NOMBRE      N°LEGAJO           SUELDO BRUTO
+                 octubre      2026               HERES, MIGUEL ANGEL        2            $ 2.804.955,18
+                                                            COSTO TOTAL EMPLEADOR                    3.901.219,14
+                                      SUELDO BRUTO                                                                 2.804.955,18
+                                                                   SUELDO NETO $                                                     $      2.194.877,43
+      Depositado en:
+"""
+
+TEXTO_PAGO_MERCADOPAGO = """Detalle de la operación
+Fecha de operación
+Número de operación
+01/07/2026
+LR71DH3533
+Razon Social
+Importe
+Consorcio De Propietarios Av
+Rivadavia 2067 69 71
+$ 200.000,00
+Motivo
+Tipo de transferencia
+Factura
+Proveedores
+Datos del destinatario
+Nombre
+CUIL
+Gustavo David Lopez Mareco
+20379924922
+Cuenta
+Banco
+0000003100085660734289
+Mercado Pago
+Salvo Error u Omisión (S.E.U.O.)
+"""
+
+TEXTO_PAGO_HABERES = """Office Banking
+Identificador de la operación: LRB3JC7657
+Datos del pago
+Tipo de transferencia       Nro. de Transferencia
+Sueldos                     1
+Fecha de envío              Monto
+03/11/2026                  $ 1.744.877,43
+Concepto                    Descripción
+Acreditamiento De
+ Octubre 2026
+Haberes
+Datos del pagador
+CUIT/CUIL                   Razón Social
+33600391459                 CONSORCIO DE PROPIETARIOS AV RIVADAVIA 2067 69 71
+Datos del destinatario
+CUIT/CUIL                   Razón social
+20218049037                 Heres Miguel Angel
+Salvo error u omisión (S.E.U.O.)
+"""
+
+
+def _doc_de_texto(monkeypatch, tmp_path, texto):
+    path = tmp_path / "doc.pdf"
+    path.write_bytes(b"%PDF-1.4")
+    monkeypatch.setattr(comprobantes, "leer_texto", lambda p: texto)
+    return str(path)
+
+
+def test_listado_de_cuenta_no_es_pago(monkeypatch, tmp_path):
+    # el adjunto del gasto bancario es el resumen de movimientos: sus saldos ($11,4M)
+    # son los montos más grandes del texto y generaban "Transferencia por $11.450.064"
+    d = interpretar(_doc_de_texto(monkeypatch, tmp_path, TEXTO_LISTADO_GALICIA), 31, "33-60039145-9")
+    assert d.tipo == "listado"
+    assert d.importe is None
+
+
+def test_vep_de_arca_es_pago_con_el_importe_total(monkeypatch, tmp_path):
+    # el VEP que paga la DJ + el SIRE IVA sigue siendo un pago legítimo
+    d = interpretar(_doc_de_texto(monkeypatch, tmp_path, TEXTO_VEP_ARCA), 19, "33-60039145-9")
+    assert d.tipo == "pago"
+    assert d.importe == 2_152_813.46
+
+
+def test_recibo_de_haberes_importa_el_neto(monkeypatch, tmp_path):
+    # antes tomaba el máximo del texto ($3.901.219, costo total empleador)
+    d = interpretar(_doc_de_texto(monkeypatch, tmp_path, TEXTO_RECIBO_HABERES), 2, "33-60039145-9")
+    assert d.tipo == "recibo_sueldo"
+    assert d.importe == 2_194_877.43
+
+
+def test_destinatario_mercadopago_con_nombre_antes_del_cuit(monkeypatch, tmp_path):
+    # el regex viejo tomaba "Cuenta Banco" como destinatario; el nombre está antes del CUIT
+    d = interpretar(_doc_de_texto(monkeypatch, tmp_path, TEXTO_PAGO_MERCADOPAGO), 3, "33-60039145-9")
+    assert d.tipo == "pago"
+    assert d.destinatario == "Gustavo David Lopez Mareco"
+    assert d.destinatario_cuit == "20379924922"
+
+
+def test_transferencia_de_haberes_queda_marcada(monkeypatch, tmp_path):
+    # el texto intercala el período ("Acreditamiento De / Octubre 2026 / Haberes")
+    d = interpretar(_doc_de_texto(monkeypatch, tmp_path, TEXTO_PAGO_HABERES), 2, "33-60039145-9")
+    assert d.tipo == "pago"
+    assert d.haberes
+    assert d.importe == 1_744_877.43
+    assert d.destinatario == "Heres Miguel Angel"
+
+
+def test_pago_agrupado_subconjunto_exacto():
+    # ARCA marzo: el VEP de $2.152.813,46 paga la DJ ($1.908.718,67) + el SIRE ($244.094,79)
+    liq = _liq_con(_gasto(n=19, proveedor="ARCA", importe=1_908_718.67),
+                   _gasto(n=23, proveedor="ARCA", importe=244_094.79))
+    assert comprobantes._cubre_otros_gastos(2_152_813.46, liq.gastos[0], liq)
+    assert comprobantes._cubre_otros_gastos(2_152_813.46, liq.gastos[1], liq)
+    # un gasto que no entra en la suma no se beneficia
+    assert not comprobantes._cubre_otros_gastos(2_152_813.46,
+                                                _gasto(n=99, proveedor="ARCA", importe=1_000_000.0), liq)
+
+
+def test_sueldo_respaldado_por_haberes_del_mes():
+    # la transferencia de haberes agrupa empleados y va adjunta a un solo renglón
+    g = Gasto(n=2, categoria="SUELDOS Y CARGAS SOCIALES", proveedor="Consorcio RIVADAVIA 2069",
+              concepto="Sueldo", columna="A", importe=2_194_878.0)
+    g.pagos = [Pago(date(2026, 11, 3), 2_194_878.0, "BANCO", "Transferencia")]
+    d = _pago_doc(date(2026, 11, 3), 1_744_877.43)
+    d.haberes = True
+    assert chequear_pagos_declarados(g, [d], haberes_mes=[d]) == []
+    # sin la noción de haberes, el doc por menos plata pide el comprobante que cubra
+    assert len(chequear_pagos_declarados(g, [d])) == 1
+
+
+def test_pago_agrupado_en_otro_gasto_respalda_al_hermano():
+    # la transferencia de $244.500 (extinguidores de marzo) está adjunta a otro gasto
+    g = _gasto(n=12, proveedor="EXTINGUIDORES", importe=84_750.0,
+               pagos=[Pago(date(2026, 3, 19), 84_750.0, "BANCO", "Transferencia")])
+    otro = _pago_doc(date(2026, 3, 19), 244_500.0, "agrupado.pdf")
+    otro.gasto_n = 35
+    # el doc propio del gasto no cubre el declarado; el agrupado está en el otro renglón
+    assert chequear_pagos_declarados(g, [_pago_doc(date(2026, 3, 19), 50_000.0)], pagos_relacionados=[otro]) == []
+    # sin el comprobante agrupado a la vista, sí pide el respaldo
+    assert len(chequear_pagos_declarados(g, [_pago_doc(date(2026, 3, 19), 50_000.0)])) == 1

@@ -1,11 +1,38 @@
 # Estado del proyecto (1 de diciembre de 2026)
-
 > Este documento es la **bitácora**: qué se hizo en cada ciclo, qué se decidió y qué falta. La
 > documentación de referencia del sistema vive aparte:
 > [ORIGEN](ORIGEN.md) (por qué existe) · [ARQUITECTURA](ARQUITECTURA.md) (cómo está construido) ·
 > [PIPELINE](PIPELINE.md) (del portal al índice) · [FUNCIONALIDADES](FUNCIONALIDADES.md) (qué hace) ·
 > [USO](USO.md) (cómo se usa) · [ANALISIS-RIVADAVIA-2069](ANALISIS-RIVADAVIA-2069.md) (qué encontró) ·
 > [reglas](reglas.md) · [DEPLOY](DEPLOY.md) · [MCP](MCP.md) / [MCP-TOKENS](MCP-TOKENS.md).
+
+## Ciclo auditoría del cruce + ejercicio contable (1/12/2026)
+- El panel pasa a un auditor del consejo: revisión completa de los 567 hallazgos de la base
+  para no mostrar información falsa. Tres defectos del cruce corregidos en `comprobantes.py`,
+  todos con casos reales como tests (motor 183 · API 232):
+  1. El **listado de movimientos** del Galicia (adjunto del gasto bancario) se clasificaba como
+     "pago" con el importe más grande del texto — el saldo de la cuenta: el famoso "Transferencia
+     por $11.450.064 para un gasto de $440.980" era el saldo bancario del 11/11. Ahora es tipo
+     `listado` y no participa del matching.
+  2. **Pagos agrupados**: una transferencia que paga varias facturas del mes (VEP de ARCA con la
+     DJ + el SIRE IVA, $2.152.813,46 exacto; extinguidores ×3; Montastruc ×2) y las transferencias
+     de **haberes** que agrupan a los dos empleados con descuentos/adelantos ya no se reportan como
+     "se pagó de más": se reconocen por subconjunto del proveedor o por marca de haberes; la
+     diferencia queda como MEDIO neutro ("pedir el detalle de adelantos y descuentos").
+  3. **Destinatario** en el layout MercadoPago: el regex tomaba "Cuenta Banco" como nombre (el real
+     va antes del CUIT): "Gustavo David Lopez Mareco", "Soluciones En Exti" y "Ciniello Facundo"
+     ahora se ven bien en los CRÍTICOS de pago a tercero. Recibos de haberes: tipo propio con el
+     SUELDO NETO (antes el costo total empleador).
+- Resultado del reproceso de los 14 períodos (todos cuadran, 28-32 checks por mes): "Transferencia
+  por" de 16 → 2 (quedan los reales: Navarro $1.350.000 contra honorarios de $135.000 en efectivo,
+  Saczewiczyk $2.552.000 contra factura de $2.000.000), "no está respaldada" de 53 → 23 (cayeron
+  los ~30 de sueldos; quedan anticipos de Peñaloza y comprobantes que no están), "Cuenta Banco" 0.
+- **El ejercicio contable va de octubre a septiembre** (decisión del dueño): `ct.model.ejercicio_de`
+  y las reglas históricas comparan dentro del ejercicio (`cargar_serie` filtra); los duplicados de
+  documentos siguen cruzando ejercicios. La API expone `ejercicio` en liquidaciones y hallazgos con
+  filtro `?ejercicio=`, y `/analitica/indice` acepta el ejercicio y **defaultea al en curso**
+  (2026-2027: 38/100, 10 CRÍTICOS abiertos; ejercicio cerrado 2025-2026: 30/100, rendido en la
+  ordinaria del 17/11). Pendiente para el front: selector visible de ejercicio.
 
 ## Ciclo formato 2026-11 e ingesta de noviembre (1/12/2026)
 - Noviembre 2026 estrenó en el estado de cuentas el encabezado "1er/2do Venc hasta `<fecha>`" (la detección de la cola con dos vencimientos buscaba el texto "2° Vto" de 2026-10) y la clase F "ARREG ASC Y CALFAC PISO 10,9,8" — la primera fuera del rango A-E del parser. La corrida diaria quedó `no_cuadra` (3 verificaciones del estado de cuentas fallando en todas las UFs). Dos fixes en `redconar.py`: la marca "2do Venc" y `RE_CLASE` extendida a A-F. Fixture real `redconar_202611.txt` + test. Motor: 170 tests.

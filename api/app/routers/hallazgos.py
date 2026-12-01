@@ -2,6 +2,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from ct.model import ejercicio_de
+
 from .. import models, security
 from ..db import get_db
 
@@ -29,13 +31,15 @@ def _usuario(db: Session, s: dict) -> models.Usuario | None:
 
 def _resumen(h: models.Hallazgo) -> dict:
     return {"id": h.id, "liquidacion_id": h.liquidacion_id, "periodo": h.liquidacion.periodo,
+            "ejercicio": ejercicio_de(h.liquidacion.periodo),
             "regla": h.regla, "origen": h.origen, "severidad": h.severidad, "area": h.area,
             "titulo": h.titulo, "monto": h.monto, "estado": h.estado, "publicado": h.publicado}
 
 
 @router.get("")
 def listar(severidad: str | None = None, estado: str | None = None, regla: str | None = None,
-           periodo: str | None = None, db: Session = Depends(get_db),
+           periodo: str | None = None, ejercicio: str | None = None,
+           db: Session = Depends(get_db),
            s: dict = Depends(security.requiere("auditor", "consejo", "moderador", "propietario"))):
     q = db.query(models.Hallazgo).join(models.Liquidacion)
     if s["rol"] == "propietario":
@@ -48,6 +52,11 @@ def listar(severidad: str | None = None, estado: str | None = None, regla: str |
         q = q.filter(models.Hallazgo.regla == regla)
     if periodo:
         q = q.filter(models.Liquidacion.periodo == periodo)
+    if ejercicio:
+        # el ejercicio va de octubre a septiembre: '2026-2027' → períodos 2026-10 … 2027-09
+        ini, fin = ejercicio.split("-")
+        q = q.filter(models.Liquidacion.periodo >= f"{ini}-10",
+                     models.Liquidacion.periodo <= f"{fin}-09")
     filas = sorted(q.all(), key=lambda h: (ORDEN_SEV.get(h.severidad, 9), -abs(h.monto)))
     return [_resumen(h) for h in filas]
 

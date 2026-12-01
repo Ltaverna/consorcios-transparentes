@@ -181,3 +181,26 @@ class Liquidacion:
                 return o.isoformat()
             return o
         return fix(d)
+
+
+# ------------------------------------------------------------------ ejercicio
+def ejercicio_de(periodo: str) -> str:
+    """El ejercicio del consorcio va de octubre a septiembre: '2026-10' → '2026-2027',
+    '2026-05' → '2025-2026'. Recibe el período en formato AAAA-MM."""
+    a, m = periodo.split("-")
+    anio = int(a)
+    return f"{anio}-{anio + 1}" if int(m) >= 10 else f"{anio - 1}-{anio}"
+
+
+def inicio_ejercicio(periodo: str) -> str:
+    """Primer mes del ejercicio del período ('2026-05' → '2025-10')."""
+    a, m = periodo.split("-")
+    anio = int(a)
+    return f"{anio}-10" if int(m) >= 10 else f"{anio - 1}-10"
+
+
+def fin_ejercicio(periodo: str) -> str:
+    """Último mes del ejercicio del período ('2026-05' → '2026-09')."""
+    a, m = periodo.split("-")
+    anio = int(a)
+    return f"{anio + 1}-09" if int(m) >= 10 else f"{anio}-09"

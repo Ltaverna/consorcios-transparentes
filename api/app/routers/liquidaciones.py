@@ -7,6 +7,8 @@ from fastapi import (APIRouter, BackgroundTasks, Depends, HTTPException,
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from ct.model import ejercicio_de
+
 from .. import ingesta, models, security
 from .. import publicar as publicacion
 from ..config import settings
@@ -69,6 +71,7 @@ def listar(db: Session = Depends(get_db),
            s: dict = Depends(security.requiere("auditor", "consejo", "moderador"))):
     filas = db.query(models.Liquidacion).order_by(models.Liquidacion.periodo.desc()).all()
     return [{"id": l.id, "periodo": l.periodo, "estado": l.estado, "cuadra": l.cuadra,
+             "ejercicio": ejercicio_de(l.periodo),
              "sistema": l.sistema, "error": l.error} for l in filas]
 
 

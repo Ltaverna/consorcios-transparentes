@@ -59,3 +59,36 @@ def test_cruce_julio_2026_efectivo_y_terceros():
     assert "C.S.I" in t and "efectivo" in t
     assert "LOPEZ RAMIREZ" in t
     assert not any("SOLVER" in h.titulo or "DESTAPACIONES" in h.titulo for h in hs if "tercero" in h.titulo or "emisor" in h.titulo)
+
+
+@pytest.mark.skipif(not (os.path.isdir(CARPETA) and os.path.exists(MANIFEST)), reason="documentos del piloto no disponibles")
+def test_cruce_noviembre_2026_sin_falsos_conocidos():
+    """Noviembre 2026: el listado del Galicia ya no es un "pago" de $11,4M (era el saldo
+    de la cuenta), el sueldo respaldado por la transferencia de haberes agrupada ya no
+    pide comprobante, y los CRÍTICOS reales siguen."""
+    from ct.comprobantes import cargar_manifiesto_redconar as _cargar
+    liq = parse_text(open(os.path.join(FIX, "redconar_202611.txt"), encoding="utf-8").read())
+    items = _cargar(MANIFEST, CARPETA, mes="2026-11")
+    docs, hs = cruzar(liq, items)
+    t = " | ".join(h.titulo for h in hs)
+    assert "11.450.064" not in t and "11.450.063" not in t        # falso del listado bancario
+    assert "por $2.194.878 no está respaldada" not in t           # falso del sueldo (haberes del mes)
+    assert "Transferencia por $300.000" not in t                  # pasó a MEDIO de haberes
+    assert any("Sueldo liquidado en $214.575" in h.titulo for h in hs)
+    assert any(h.severidad == "CRÍTICO" and "CROCAMO" in h.titulo for h in hs)
+    assert any(h.severidad == "CRÍTICO" and "Barrios Martinez" in h.titulo for h in hs)
+    assert any(h.severidad == "CRÍTICO" and "FLOW" in h.titulo and "Ramon Gonzalez" in h.titulo for h in hs)
+    # el sueldo de Miguel: neto liquidado $2.194.878, transferido $1.744.877
+    assert any("diferencia de $450.001" in h.titulo for h in hs)
+
+
+@pytest.mark.skipif(not (os.path.isdir(CARPETA) and os.path.exists(MANIFEST)), reason="documentos del piloto no disponibles")
+def test_cruce_marzo_2026_sin_falsos_de_pago_agrupado():
+    """Marzo 2026: el VEP de ARCA paga la DJ + el SIRE IVA ($2.152.813,46 exacto), y la
+    transferencia de $244.500 paga las tres facturas de extinguidores y la de $141.800
+    las dos de Montastruc: ninguno es un pago de más."""
+    from ct.comprobantes import cargar_manifiesto_redconar as _cargar
+    liq = parse_text(open(os.path.join(FIX, "redconar_202603.txt"), encoding="utf-8").read())
+    items = _cargar(MANIFEST, CARPETA, mes="2026-03")
+    docs, hs = cruzar(liq, items)
+    assert not any("Se pagó de más" in (h.evidencia or "") for h in hs)
