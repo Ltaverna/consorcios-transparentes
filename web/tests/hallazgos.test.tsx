@@ -257,3 +257,41 @@ test("si parte del lote falla, los fallidos quedan seleccionados para reintentar
   expect(screen.getByRole("checkbox", { name: /Seleccionar Factura sin CAE/ })).toBeChecked();
   expect(screen.getByRole("checkbox", { name: /Seleccionar Pagos a la propietaria/ })).not.toBeChecked();
 });
+
+test("el filtro rápido por ejercicio deja solo los hallazgos del ejercicio elegido", async () => {
+  // dos ejercicios: 2026-08 (2025-2026) y 2026-11 (2026-2027, en curso)
+  conApi([
+    { id: 1, liquidacion_id: 1, periodo: "2026-08", regla: "efectivo", origen: "liquidacion",
+      severidad: "ALTO", area: "Caja", titulo: "68 % de la liquidez en efectivo", monto: 6700000,
+      estado: "pendiente", publicado: false },
+    { id: 2, liquidacion_id: 2, periodo: "2026-11", regla: "comprobantes", origen: "comprobantes",
+      severidad: "CRÍTICO", area: "Comprobantes", titulo: "Honorarios de administración en efectivo", monto: 1009000,
+      estado: "pendiente", publicado: false },
+  ]);
+  servidor.use(
+    http.get(`${API}/hallazgos`, () => HttpResponse.json([
+      { id: 1, liquidacion_id: 1, periodo: "2026-08", regla: "efectivo", origen: "liquidacion",
+        severidad: "ALTO", area: "Caja", titulo: "68 % de la liquidez en efectivo", monto: 6700000,
+        estado: "pendiente", publicado: false },
+      { id: 2, liquidacion_id: 2, periodo: "2026-11", regla: "comprobantes", origen: "comprobantes",
+        severidad: "CRÍTICO", area: "Comprobantes", titulo: "Honorarios de administración en efectivo", monto: 1009000,
+        estado: "pendiente", publicado: false },
+    ])),
+    http.get(`${API}/liquidaciones`, () => HttpResponse.json([
+      { id: 1, periodo: "2026-08", estado: "procesada", cuadra: true, sistema: "redconar", error: "" },
+      { id: 2, periodo: "2026-11", estado: "procesada", cuadra: true, sistema: "redconar", error: "" },
+    ])),
+  );
+  render(<HallazgosPage />);
+  // ambos ejercicios como chips, el en curso primero y marcado
+  expect(await screen.findByRole("button", { name: "2026-2027 · en curso" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "2025-2026" })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "2026-2027 · en curso" }));
+  expect(screen.getByText(/Mostrando 1 de 2 hallazgos/)).toBeInTheDocument();
+  expect(screen.queryByText(/68 % de la liquidez/)).not.toBeInTheDocument();
+  expect(screen.getByText(/Honorarios de administración/)).toBeInTheDocument();
+  // y la URL lleva el filtro
+  await vi.waitFor(() =>
+    expect(navegacion.replace.mock.lastCall?.[0]).toContain("ejercicio=2026-2027")
+  );
+});

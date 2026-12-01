@@ -11,6 +11,7 @@ import { ListaHallazgos } from "@/components/hallazgos/lista";
 import { DrawerHallazgo } from "@/components/hallazgos/drawer";
 import { cn } from "@/lib/utils";
 import { mensajeError, moneda } from "@/lib/formato";
+import { ejercicioDe } from "@/lib/ejercicio";
 import {
   api,
   type HallazgoResumen,
@@ -77,11 +78,13 @@ function GrupoFiltro({
   opciones,
   valores,
   alCambiar,
+  textoDe,
 }: {
   etiqueta: string;
   opciones: string[];
   valores: string[];
   alCambiar: (v: string[]) => void;
+  textoDe?: (op: string) => string;
 }) {
   return (
     <div className="flex flex-col gap-1.5">
@@ -92,7 +95,7 @@ function GrupoFiltro({
           return (
             <ChipFiltro
               key={op}
-              texto={op}
+              texto={textoDe ? textoDe(op) : op}
               activo={activo}
               onClick={() => alCambiar(activo ? valores.filter((v) => v !== op) : [...valores, op])}
             />
@@ -117,6 +120,7 @@ function ContenidoHallazgos() {
   // Filtros multi-selección, restaurados desde la URL al montar.
   const [severidades, setSeveridades] = useState<string[]>(() => searchParams.getAll("severidad"));
   const [estados, setEstados] = useState<string[]>(() => searchParams.getAll("estado"));
+  const [ejerciciosElegidos, setEjerciciosElegidos] = useState<string[]>(() => searchParams.getAll("ejercicio"));
   const [periodosElegidos, setPeriodosElegidos] = useState<string[]>(() => searchParams.getAll("periodo"));
   const [reglasElegidas, setReglasElegidas] = useState<string[]>(() => searchParams.getAll("regla"));
   const [busqueda, setBusqueda] = useState(() => searchParams.get("q") ?? "");
@@ -171,6 +175,7 @@ function ContenidoHallazgos() {
       const p = new URLSearchParams();
       for (const v of severidades) p.append("severidad", v);
       for (const v of estados) p.append("estado", v);
+      for (const v of ejerciciosElegidos) p.append("ejercicio", v);
       for (const v of periodosElegidos) p.append("periodo", v);
       for (const v of reglasElegidas) p.append("regla", v);
       if (busqueda) p.set("q", busqueda);
@@ -181,11 +186,11 @@ function ContenidoHallazgos() {
       }
     }, 300);
     return () => clearTimeout(temporizador);
-  }, [severidades, estados, periodosElegidos, reglasElegidas, busqueda, orden, pathname, router, searchParams]);
+  }, [severidades, estados, ejerciciosElegidos, periodosElegidos, reglasElegidas, busqueda, orden, pathname, router, searchParams]);
 
   // Cambiar filtros o búsqueda limpia la selección de lote: evita operar sobre
   // filas seleccionadas que ya no se ven.
-  const firmaFiltros = JSON.stringify([severidades, estados, periodosElegidos, reglasElegidas, busqueda]);
+  const firmaFiltros = JSON.stringify([severidades, estados, ejerciciosElegidos, periodosElegidos, reglasElegidas, busqueda]);
   const firmaRef = useRef(firmaFiltros);
   useEffect(() => {
     if (firmaRef.current === firmaFiltros) return;
@@ -199,6 +204,8 @@ function ContenidoHallazgos() {
   }, [firmaFiltros, seleccionados]);
 
   const periodos = Array.from(new Set(liquidaciones.map((l) => l.periodo))).sort().reverse();
+  // Ejercicios (octubre → septiembre), el en curso primero y marcado en el chip.
+  const ejercicios = Array.from(new Set(periodos.map(ejercicioDe))).filter(Boolean).sort().reverse();
   const reglas = useMemo(
     () => Array.from(new Set(filas.map((f) => f.regla))).sort(),
     [filas]
@@ -210,12 +217,13 @@ function ContenidoHallazgos() {
       (f) =>
         (severidades.length === 0 || severidades.includes(f.severidad)) &&
         (estados.length === 0 || estados.includes(f.estado)) &&
+        (ejerciciosElegidos.length === 0 || ejerciciosElegidos.includes(ejercicioDe(f.periodo))) &&
         (periodosElegidos.length === 0 || periodosElegidos.includes(f.periodo)) &&
         (reglasElegidas.length === 0 || reglasElegidas.includes(f.regla)) &&
         (q === "" || f.titulo.toLowerCase().includes(q) || f.regla.toLowerCase().includes(q))
     );
     return lista.sort(comparador(orden));
-  }, [filas, severidades, estados, periodosElegidos, reglasElegidas, busqueda, orden]);
+  }, [filas, severidades, estados, ejerciciosElegidos, periodosElegidos, reglasElegidas, busqueda, orden]);
 
   const totalFiltrado = filtradas.reduce((suma, f) => suma + f.monto, 0);
 
@@ -321,6 +329,15 @@ function ContenidoHallazgos() {
       </div>
 
       <div className="flex flex-wrap gap-6">
+        {ejercicios.length > 0 && (
+          <GrupoFiltro
+            etiqueta="Ejercicio"
+            opciones={ejercicios}
+            valores={ejerciciosElegidos}
+            alCambiar={setEjerciciosElegidos}
+            textoDe={(e) => (e === ejercicios[0] ? `${e} · en curso` : e)}
+          />
+        )}
         <GrupoFiltro etiqueta="Severidad" opciones={SEVERIDADES} valores={severidades} alCambiar={setSeveridades} />
         <GrupoFiltro etiqueta="Estado" opciones={ESTADOS} valores={estados} alCambiar={setEstados} />
         {periodos.length > 0 && (
