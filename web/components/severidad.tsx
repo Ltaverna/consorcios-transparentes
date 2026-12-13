@@ -3,9 +3,9 @@ import { CHIP_BASE } from "@/components/chip-base";
 type Severidad = "CRÍTICO" | "ALTO" | "MEDIO" | "BAJO" | (string & {});
 
 const CLASES_POR_SEVERIDAD: Record<string, string> = {
-  CRÍTICO: "bg-[#FEE4E2] text-[#B42318]",
-  ALTO: "bg-[#FEF0C7] text-[#93540B]",
-  MEDIO: "bg-[#DBEAFE] text-[#1D4ED8]",
+  CRÍTICO: "bg-critico-tinte text-critico",
+  ALTO: "bg-alerta-tinte text-alerta",
+  MEDIO: "bg-info-tinte text-info",
   BAJO: "bg-[#E2E8F0] text-[#475569]",
 };
 

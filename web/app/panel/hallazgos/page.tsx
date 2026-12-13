@@ -4,9 +4,8 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Kpi } from "@/components/kpi";
+import { ChipToggle } from "@/components/chip-toggle";
 import { ListaHallazgos } from "@/components/hallazgos/lista";
 import { DrawerHallazgo } from "@/components/hallazgos/drawer";
 import { cn } from "@/lib/utils";
@@ -31,7 +30,7 @@ const ORDENES: { valor: Orden; texto: string }[] = [
 ];
 
 const CLASE_SELECT =
-  "min-h-9 rounded-lg border border-borde-suave bg-white px-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-[#123A5C]";
+  "min-h-9 rounded-lg border border-borde-suave bg-superficie px-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-institucional";
 
 function comparador(orden: Orden) {
   return (a: HallazgoResumen, b: HallazgoResumen): number => {
@@ -45,32 +44,6 @@ function comparador(orden: Orden) {
 
 function hallazgos(n: number): string {
   return n === 1 ? "1 hallazgo" : `${n} hallazgos`;
-}
-
-function ChipFiltro({
-  activo,
-  texto,
-  onClick,
-}: {
-  activo: boolean;
-  texto: string;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={activo}
-      onClick={onClick}
-      className={cn(
-        "min-h-9 inline-flex items-center rounded-full px-3.5 text-sm border transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[#123A5C]",
-        activo
-          ? "bg-[#123A5C] text-white border-[#123A5C]"
-          : "bg-white border-borde-suave hover:border-[#123A5C]"
-      )}
-    >
-      {texto}
-    </button>
-  );
 }
 
 function GrupoFiltro({
@@ -93,14 +66,36 @@ function GrupoFiltro({
         {opciones.map((op) => {
           const activo = valores.includes(op);
           return (
-            <ChipFiltro
+            <ChipToggle
               key={op}
-              texto={textoDe ? textoDe(op) : op}
               activo={activo}
               onClick={() => alCambiar(activo ? valores.filter((v) => v !== op) : [...valores, op])}
-            />
+            >
+              {textoDe ? textoDe(op) : op}
+            </ChipToggle>
           );
         })}
+      </div>
+    </div>
+  );
+}
+
+/** Una estadística dentro de la tira (sin tarjeta propia; divisores separan). */
+function Stat({
+  etiqueta,
+  valor,
+  tono = "normal",
+}: {
+  etiqueta: string;
+  valor: string;
+  tono?: "normal" | "critico" | "exito";
+}) {
+  const color = tono === "critico" ? "text-critico" : tono === "exito" ? "text-exito" : "text-tinta";
+  return (
+    <div className="px-4 py-3 sm:px-5 sm:py-4">
+      <div className="text-[11px] uppercase tracking-[0.12em] text-tinta-suave">{etiqueta}</div>
+      <div className={cn("font-titulos text-3xl font-semibold tabular-nums leading-tight", color)}>
+        {valor}
       </div>
     </div>
   );
@@ -128,6 +123,22 @@ function ContenidoHallazgos() {
     const o = searchParams.get("orden");
     return o === "monto" || o === "fecha" ? o : "severidad";
   });
+  // Filtros secundarios (Período, Regla) colapsados por defecto; abiertos si ya venían activos.
+  const [mostrarMas, setMostrarMas] = useState(
+    () => searchParams.getAll("periodo").length > 0 || searchParams.getAll("regla").length > 0
+  );
+
+  // Al abrir sin filtros, la pantalla se ajusta al ejercicio en curso; lo anterior es
+  // historial aprobado en asamblea (queda archivado, consultable eligiéndolo).
+  const defaultEjercicioAplicado = useRef(false);
+  const huboFiltroInicial = useRef(
+    searchParams.getAll("ejercicio").length > 0 ||
+      searchParams.getAll("severidad").length > 0 ||
+      searchParams.getAll("estado").length > 0 ||
+      searchParams.getAll("periodo").length > 0 ||
+      searchParams.getAll("regla").length > 0 ||
+      !!searchParams.get("q")
+  );
 
   // Selección para operaciones en lote.
   const [seleccionados, setSeleccionados] = useState<Set<number>>(new Set());
@@ -211,6 +222,17 @@ function ContenidoHallazgos() {
     [filas]
   );
 
+  // El ejercicio en curso es el primero (orden descendente). Al abrir sin filtros,
+  // se selecciona solo una vez, cuando ya cargaron los ejercicios.
+  const ejercicioActual = ejercicios[0];
+  useEffect(() => {
+    if (defaultEjercicioAplicado.current || !ejercicioActual) return;
+    defaultEjercicioAplicado.current = true;
+    if (!huboFiltroInicial.current) {
+      setEjerciciosElegidos([ejercicioActual]);
+    }
+  }, [ejercicioActual]);
+
   const filtradas = useMemo(() => {
     const q = busqueda.trim().toLowerCase();
     const lista = filas.filter(
@@ -238,7 +260,6 @@ function ContenidoHallazgos() {
   const criticos = baseKpis.filter((f) => f.severidad === "CRÍTICO").length;
   const pendientes = baseKpis.filter((f) => f.estado === "pendiente").length;
   const publicados = baseKpis.filter((f) => f.publicado).length;
-  const sufijoEjercicio = ejerciciosElegidos.length ? ` · ${ejerciciosElegidos.join(", ")}` : "";
 
   // Tras un triage en el drawer: la fila se actualiza en memoria y la recarga
   // corre en segundo plano (la lista nunca se desmonta ni pierde el scroll).
@@ -305,12 +326,17 @@ function ContenidoHallazgos() {
 
   return (
     <div className="flex flex-col gap-4">
-      <h1 className="font-titulos text-xl font-bold">Hallazgos</h1>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <h1 className="font-titulos text-2xl font-semibold tracking-tight">Hallazgos</h1>
+        {ejerciciosElegidos.length > 0 && (
+          <span className="text-sm text-tinta-suave">Ejercicio {ejerciciosElegidos.join(", ")}</span>
+        )}
+      </div>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <Kpi etiqueta={`Críticos${sufijoEjercicio}`} valor={String(criticos)} tono={criticos > 0 ? "critico" : "normal"} />
-        <Kpi etiqueta={`Pendientes${sufijoEjercicio}`} valor={String(pendientes)} />
-        <Kpi etiqueta={`Publicados${sufijoEjercicio}`} valor={String(publicados)} tono="exito" />
+      <div className="grid grid-cols-1 divide-y divide-borde-suave overflow-hidden rounded-xl border border-borde-suave bg-superficie sm:grid-cols-3 sm:divide-y-0 sm:divide-x">
+        <Stat etiqueta="Críticos" valor={String(criticos)} tono={criticos > 0 ? "critico" : "normal"} />
+        <Stat etiqueta="Pendientes" valor={String(pendientes)} />
+        <Stat etiqueta="Publicados" valor={String(publicados)} tono="exito" />
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
@@ -336,7 +362,7 @@ function ContenidoHallazgos() {
         </label>
       </div>
 
-      <div className="flex flex-wrap gap-6">
+      <div className="flex flex-wrap gap-x-6 gap-y-4">
         {ejercicios.length > 0 && (
           <GrupoFiltro
             etiqueta="Ejercicio"
@@ -348,19 +374,44 @@ function ContenidoHallazgos() {
         )}
         <GrupoFiltro etiqueta="Severidad" opciones={SEVERIDADES} valores={severidades} alCambiar={setSeveridades} />
         <GrupoFiltro etiqueta="Estado" opciones={ESTADOS} valores={estados} alCambiar={setEstados} />
-        {periodos.length > 0 && (
-          <GrupoFiltro etiqueta="Período" opciones={periodos} valores={periodosElegidos} alCambiar={setPeriodosElegidos} />
-        )}
-        {reglas.length > 0 && (
-          <GrupoFiltro etiqueta="Regla" opciones={reglas} valores={reglasElegidas} alCambiar={setReglasElegidas} />
+        {(periodos.length > 0 || reglas.length > 0) && (
+          <div className="flex flex-col gap-1.5">
+            <span className="text-xs uppercase tracking-wide text-transparent select-none" aria-hidden>
+              Más
+            </span>
+            <button
+              type="button"
+              aria-expanded={mostrarMas}
+              onClick={() => setMostrarMas((v) => !v)}
+              className="min-h-9 inline-flex items-center gap-2 rounded-full border border-borde-suave bg-superficie px-3.5 text-sm text-tinta transition-colors cursor-pointer outline-none hover:border-institucional focus-visible:ring-2 focus-visible:ring-institucional"
+            >
+              {mostrarMas ? "Menos filtros" : "Más filtros"}
+              {periodosElegidos.length + reglasElegidas.length > 0 && (
+                <span className="rounded-full bg-institucional px-1.5 py-0.5 text-xs text-white tabular-nums">
+                  {periodosElegidos.length + reglasElegidas.length}
+                </span>
+              )}
+            </button>
+          </div>
         )}
       </div>
+
+      {mostrarMas && (periodos.length > 0 || reglas.length > 0) && (
+        <div className="flex flex-wrap gap-x-6 gap-y-4 rounded-xl border border-borde-suave bg-superficie p-4">
+          {periodos.length > 0 && (
+            <GrupoFiltro etiqueta="Período" opciones={periodos} valores={periodosElegidos} alCambiar={setPeriodosElegidos} />
+          )}
+          {reglas.length > 0 && (
+            <GrupoFiltro etiqueta="Regla" opciones={reglas} valores={reglasElegidas} alCambiar={setReglasElegidas} />
+          )}
+        </div>
+      )}
 
       {seleccionados.size > 0 && (
         <div
           role="toolbar"
           aria-label="Acciones en lote"
-          className="sticky top-2 z-10 flex flex-wrap items-center gap-3 rounded-lg border border-[#123A5C] bg-white p-3 shadow-sm"
+          className="sticky top-14 z-10 flex flex-wrap items-center gap-3 rounded-lg border border-institucional bg-superficie p-3 shadow-sm md:top-2"
         >
           <span className="text-sm font-semibold">
             {seleccionados.size === 1 ? "1 seleccionado" : `${seleccionados.size} seleccionados`}
@@ -429,14 +480,12 @@ function ContenidoHallazgos() {
           <Skeleton className="h-16 w-full" />
         </div>
       ) : error && filas.length === 0 ? (
-        <Card>
-          <CardContent className="flex flex-col items-center gap-3 py-8 text-center">
-            <p className="text-tinta-suave">{error}</p>
-            <Button variant="outline" onClick={cargar}>
-              Reintentar
-            </Button>
-          </CardContent>
-        </Card>
+        <div className="flex flex-col items-center gap-3 rounded-xl border border-borde-suave bg-superficie py-10 text-center">
+          <p className="text-tinta-suave">{error}</p>
+          <Button variant="outline" onClick={cargar}>
+            Reintentar
+          </Button>
+        </div>
       ) : (
         <ListaHallazgos
           filas={filtradas}
