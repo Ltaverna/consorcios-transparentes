@@ -243,6 +243,14 @@ export interface GastoConEstado {
   documentos: { id: number; tipo: string; archivo: string }[];
 }
 
+export interface HonorarioIpcPunto {
+  periodo: string;
+  honorario: number;
+  honorario_idx: number | null;
+  ipc_idx: number;
+  ipc_incompleto: boolean;
+}
+
 // ---- llamadas
 
 export const api = {
@@ -425,6 +433,10 @@ export const api = {
     if (hasta) p.set("hasta", hasta);
     const qs = p.toString();
     return pedir<IndiceTransparencia>(`/analitica/indice${qs ? `?${qs}` : ""}`);
+  },
+
+  honorarioIpc() {
+    return pedir<{ serie: HonorarioIpcPunto[]; fuente_ipc: string }>("/analitica/honorario-ipc");
   },
 
   gastosTransparencia(periodo: string, estado?: string) {

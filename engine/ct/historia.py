@@ -13,6 +13,7 @@ from typing import Callable, Optional
 
 from .model import Liquidacion
 from .rules import Config, Hallazgo, fmt, pct
+from .ipc import a_aaaamm, acumulado, mensual, ultimo_mes
 
 Doc = tuple[Optional[int], str, str]    # (gasto_n, hash, archivo)
 RuleH = Callable[..., list[Hallazgo]]
@@ -193,6 +194,74 @@ def r_concentracion(liq, serie, cfg, *_):
             "Pedir presupuestos alternativos o el detalle de la contratación.",
             [str(g.n) for g in gs], clave=f"concentracion|{k}"))
     return out
+
+
+# ------------------------------------------------------------- honorario de administración vs IPC
+_RE_HON_ADMIN = re.compile(r"HONORARIOS?\b.*\bADMINISTRAC", re.I)
+
+
+def _honorario_admin(l: Liquidacion) -> float:
+    """Honorario de administración del mes (no el del contador / liquidación de sueldos)."""
+    return round(sum(g.importe for g in l.gastos if _RE_HON_ADMIN.search(g.concepto or "")), 2)
+
+
+@rule_h("historia_honorario_ipc")
+def r_honorario_ipc(liq, serie, cfg, *_):
+    """Flaggea cuando el honorario de administración sube por encima del IPC acumulado desde el
+    último aumento (la 'meseta' del nivel previo). Un aumento que solo sigue la inflación no
+    amerita hallazgo; el salto que la supera, sí."""
+    if not serie:
+        return []
+    hon_now = _honorario_admin(liq)
+    serie_hon = [(pl.periodo, _honorario_admin(pl)) for pl in serie]
+    serie_hon = [(p, h) for p, h in serie_hon if h > 0]
+    if hon_now <= cfg.honorario_ipc_min or not serie_hon:
+        return []
+    per_prev, hon_prev = serie_hon[-1]
+    if hon_prev <= 0 or hon_now <= hon_prev * 1.005:   # sin suba real
+        return []
+    salto = hon_now / hon_prev - 1
+    # Inicio de la meseta del nivel previo: meses consecutivos al final de la serie con ese honorario.
+    inicio = per_prev
+    for p, h in reversed(serie_hon[:-1]):
+        if abs(h - hon_prev) <= 1:
+            inicio = p
+        else:
+            break
+    mm_inicio, mm_now = a_aaaamm(inicio), a_aaaamm(liq.periodo)
+    if not mm_inicio or not mm_now:
+        return []
+    acc, faltan = acumulado(mm_inicio, mm_now)
+    exceso = salto - acc
+    grande = salto > cfg.honorario_ipc_salto_abs
+    if not (exceso > cfg.honorario_ipc_exceso or grande):
+        return []
+    serie_txt = " → ".join(f"{p}: {fmt(h)}" for p, h in serie_hon) + f" → este mes: {fmt(hon_now)}"
+    truncado = inicio == serie_hon[0][0]   # la meseta arranca en el 1er mes visible: la base puede ser anterior
+    caveat = " (el honorario base podría regir desde antes del ejercicio)" if truncado else ""
+    gs = [g for g in liq.gastos if _RE_HON_ADMIN.search(g.concepto or "")]
+    if faltan:
+        ult = ultimo_mes()
+        ref = (f"la inflación mensual más reciente fue {pct(mensual(ult))} ({ult})"
+               if ult and mensual(ult) is not None else "la inflación mensual reciente fue del orden del 2 %")
+        titulo = f"El honorario de administración subió {pct(salto)} de un período al otro"
+        evidencia = (f"Honorario de administración: {serie_txt}. El último aumento es de {pct(salto)} "
+                     f"({fmt(hon_prev)} → {fmt(hon_now)}); el IPC de {', '.join(faltan)} aún no está "
+                     f"publicado, pero {ref}.{caveat} (IPC: INDEC, variación mensual.)")
+        sev = "ALTO" if salto > 0.20 else "MEDIO"
+        monto = round(hon_now - hon_prev, 2)
+    else:
+        titulo = f"El honorario de administración subió {pct(salto)} y el IPC acumulado fue {pct(acc)}"
+        evidencia = (f"Honorario de administración: {serie_txt}. El último aumento es de {pct(salto)} "
+                     f"({fmt(hon_prev)} → {fmt(hon_now)}) cuando el IPC acumulado del mismo período fue "
+                     f"{pct(acc)} (exceso de {pct(exceso)}).{caveat} (IPC: INDEC, variación mensual.)")
+        sev = "ALTO" if exceso > 0.12 else "MEDIO"
+        monto = round(hon_now - hon_prev * (1 + acc), 2)
+    return [Hallazgo(
+        "historia_honorario_ipc", sev, "Gastos de administración", titulo, evidencia, monto,
+        "Pedir el criterio de actualización del honorario (índice de referencia) y la aprobación de "
+        "cada aumento por asamblea, como exige el reglamento.",
+        [str(g.n) for g in gs], clave=f"honorario-ipc|{mm_now}")]
 
 
 def evaluar_historia(liq: Liquidacion, serie: list[Liquidacion], cfg: Optional[Config] = None,

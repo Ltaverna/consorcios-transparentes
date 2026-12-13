@@ -1,7 +1,9 @@
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from ct.model import ejercicio_de
+from ct import ipc
 
 from .. import analitica, models, security
 from ..db import get_db
@@ -30,6 +32,35 @@ def indice(desde: str = "", hasta: str = "", ejercicio: str = "",
             ini, fin = ejercicio_de(ultima[0]).split("-")
             desde, hasta = f"{ini}-10", f"{fin}-09"
     return analitica.metricas(db, desde, hasta, solo_publicado=s["rol"] == "propietario")
+
+
+@router.get("/honorario-ipc")
+def honorario_ipc(db: Session = Depends(get_db),
+                  s: dict = Depends(security.requiere(*ROLES))):
+    """Serie del honorario de administración mes a mes vs. el IPC (INDEC), ambos indexados
+    en base 100 al primer período con dato, para ver si el honorario siguió o superó la
+    inflación."""
+    estados_liq = ("publicada",) if s["rol"] == "propietario" else ("procesada", "publicada")
+    filas = (db.query(models.Liquidacion.periodo, func.sum(models.Gasto.importe))
+               .join(models.Gasto, models.Gasto.liquidacion_id == models.Liquidacion.id)
+               .filter(models.Liquidacion.estado.in_(estados_liq))
+               .filter(models.Gasto.concepto.ilike("%HONORARIOS%ADMINISTRACI%"))
+               .group_by(models.Liquidacion.periodo)
+               .order_by(models.Liquidacion.periodo).all())
+    serie = []
+    if filas:
+        base_periodo, base_hon = filas[0][0], float(filas[0][1] or 0)
+        for periodo, total in filas:
+            total = float(total or 0)
+            acc, faltan = ipc.acumulado(base_periodo, periodo)
+            serie.append({
+                "periodo": periodo,
+                "honorario": round(total, 2),
+                "honorario_idx": round(total / base_hon * 100, 1) if base_hon else None,
+                "ipc_idx": round((1 + acc) * 100, 1),
+                "ipc_incompleto": bool(faltan),
+            })
+    return {"serie": serie, "fuente_ipc": "INDEC (variación mensual)"}
 
 
 @router.get("/gastos")

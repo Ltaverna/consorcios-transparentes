@@ -43,6 +43,9 @@ class Config:
     salto_puntos_alto: float = 0.50
     salto_importe_min: float = 50_000      # gastos chicos no ameritan hallazgo
     concentracion_proveedor: float = 0.25  # share de un proveedor sobre el gasto sin sueldos
+    honorario_ipc_exceso: float = 0.05     # honorario que sube por encima del IPC acumulado de su meseta
+    honorario_ipc_salto_abs: float = 0.15  # un salto mayor a esto flaggea aunque falte el IPC del mes
+    honorario_ipc_min: float = 100_000     # honorarios chicos no ameritan hallazgo
 
     @classmethod
     def desde_dict(cls, d: dict | None) -> "Config":
@@ -287,16 +290,9 @@ def r_costos(liq, prev, cfg):
         out.append(Hallazgo("costos", "MEDIO", "Costos", f"Gastos bancarios de {fmt(banc)} ({pct(banc / liq.suma_gastos)} del gasto del mes)",
                             "Impuesto a débitos y créditos estimado (0,6 % de los movimientos) más comisiones; no se informa el detalle.", banc, "Pedir el resumen bancario y renegociar comisiones.",
                             clave="bancarios"))
-    if prev:
-        cur = liq.por_proveedor(); ant = prev.por_proveedor()
-        subas = []
-        for p, v in cur.items():
-            if p in ant and ant[p] > 0 and v / ant[p] - 1 > cfg.admin_variacion_alta and "ADMINISTRACION" in " ".join(g.categoria for g in liq.gastos if g.proveedor == p).upper():
-                subas.append((p, ant[p], v))
-        for p, a, v in subas:
-            out.append(Hallazgo("costos", "MEDIO", "Costos", f"Honorarios de administración suben {pct(v / a - 1)} respecto del mes anterior",
-                                f"{p}: {fmt(a)} → {fmt(v)}.", v - a, "Pedir la base del aumento (índice o acuerdo de asamblea).",
-                                clave=f"honorarios-admin:{p}"))
+    # El aumento del honorario de administración vs. el mes anterior lo cubre la regla
+    # histórica `historia_honorario_ipc`, que lo contrasta contra el IPC acumulado de la
+    # meseta (un aumento que solo sigue la inflación no amerita hallazgo).
     return out
 
 

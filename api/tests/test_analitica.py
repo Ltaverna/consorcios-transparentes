@@ -311,3 +311,23 @@ def test_prorrateo_escritura_no_clasifica_gastos(db, tmp_path):
     filas, _, _ = analitica.evaluar_liquidacion(db, liq, solo_publicado=False)
     por_n = {g.n: est for g, est, _h, _d in filas}
     assert por_n[n] == "verificado"
+
+
+def test_endpoint_honorario_ipc(db, auditor):
+    for periodo, imp in [("2025-10", 493659.0), ("2025-11", 600000.0), ("2025-12", 600000.0)]:
+        liq = models.Liquidacion(periodo=periodo, archivo_key=f"k/{periodo}", estado="procesada")
+        db.add(liq)
+        db.flush()
+        db.add(models.Gasto(liquidacion_id=liq.id, n=1, categoria="GASTOS DE ADMINISTRACION",
+                            proveedor="ADMIN SA", concepto="HONORARIOS ADMINISTRACIÓN", importe=imp))
+        db.add(models.Gasto(liquidacion_id=liq.id, n=2, categoria="SUELDOS",
+                            proveedor="X", concepto="SUELDO ENCARGADO", importe=200000.0))
+    db.commit()
+    r = auditor.get("/analitica/honorario-ipc")
+    assert r.status_code == 200
+    serie = r.json()["serie"]
+    assert [p["periodo"] for p in serie] == ["2025-10", "2025-11", "2025-12"]
+    assert serie[0]["honorario"] == 493659.0 and serie[0]["honorario_idx"] == 100.0
+    assert serie[1]["honorario"] == 600000.0            # solo administración, no el sueldo
+    assert round(serie[1]["honorario_idx"]) == 122      # 600000/493659*100
+    assert serie[1]["ipc_idx"] == 102.5                 # el IPC subió mucho menos

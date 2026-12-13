@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { mensajeError, moneda } from "@/lib/formato";
 import { api, type GrupoAgregado, type GastoConsulta } from "@/lib/api";
+import { GraficoHonorarioIpc } from "@/components/analisis/honorario-ipc";
 
 // ---- helpers
 
@@ -248,7 +249,9 @@ export default function PaginaAnalisis() {
 
   return (
     <div className="flex flex-col gap-4">
-      <h1 className="font-titulos text-xl font-bold">Análisis</h1>
+      <h1 className="font-titulos text-2xl font-semibold tracking-tight">Análisis</h1>
+
+      <GraficoHonorarioIpc />
 
       {cargando ? (
         <div className="flex flex-col gap-2">
