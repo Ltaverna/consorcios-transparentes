@@ -15,7 +15,7 @@ from datetime import date
 from typing import Optional
 
 from .model import Gasto, Liquidacion
-from .rules import Hallazgo, fmt
+from .rules import Hallazgo, colapsar, fmt
 from .historia import _norm_nro
 from .qr import leer_qr
 
@@ -501,6 +501,14 @@ def cruzar(liq: Liquidacion, items: list[ItemManifiesto], carpeta: Optional[str]
         imgs = [d for d in ds if d.tipo == "imagen"]
         creditos = [d for d in ds if d.tipo == "pago" and any("CRÉDITO" in n for n in d.notas)]
         ref = [str(gn)]
+        # Un pago a un tercero (distinto del emisor) que coincide por nombre con la persona a
+        # cuyo nombre está la factura es UN solo hecho —la cuenta/servicio es de esa persona—,
+        # no dos críticos. Se informa junto con la factura; `cubiertos` marca esos pagos para
+        # que el loop de pagos no los repita. (Ej. FLOW/Ramón, LEV/Acosta.)
+        emisores = {f.emisor_cuit for f in facts if f.emisor_cuit}
+        pagos_terceros = [p for p in pagos
+                          if p.destinatario_cuit and emisores and p.destinatario_cuit not in emisores]
+        cubiertos: set[str] = set()
         # factura a nombre de otro
         for f in facts:
             txt = next((n[9:] for n in f.notas if n.startswith("__texto__:")), "")
@@ -509,8 +517,18 @@ def cruzar(liq: Liquidacion, items: list[ItemManifiesto], carpeta: Optional[str]
             receptor_es_consorcio = bool(f.receptor and "CONSORCIO" in f.receptor.upper())
             vinc = nombre_vinculado(txt, nombres) if (f.receptor_cuit != cons and not receptor_es_consorcio) else None
             if vinc and (not f.receptor_cuit or f.receptor_cuit != cons):
-                hs.append(Hallazgo("comprobantes", "CRÍTICO", "Gasto ajeno al consorcio", f"La factura de {g.proveedor} está a nombre de {vinc[0].title()} ({vinc[1]}), no del consorcio",
-                                   f"{f.archivo}: el nombre figura como titular o cliente. Importe {fmt(g.importe)}.", g.importe, "Verificar quién contrató el servicio y por qué lo paga el consorcio.", ref))
+                # ¿el pago fue a la cuenta de esa misma persona? Entonces es un único hecho.
+                pt = next((p for p in pagos_terceros if p.destinatario
+                           and len(_tokens(vinc[0]) & _tokens(p.destinatario)) >= 2), None)
+                if pt:
+                    cubiertos.add(pt.destinatario_cuit)
+                    hs.append(Hallazgo("comprobantes", "CRÍTICO", "Gasto ajeno al consorcio",
+                                       f"La factura de {g.proveedor} está a nombre de {vinc[0].title()} ({vinc[1]}) y el pago ({fmt(pt.importe or g.importe)}) fue a su cuenta (CUIT {pt.destinatario_cuit}), no a un proveedor del consorcio",
+                                       f"{f.archivo}: el nombre figura como titular de la factura; la transferencia {pt.operacion or ''} del {pt.fecha or '?'} fue a {pt.destinatario}. Importe {fmt(g.importe)}.",
+                                       g.importe, "Verificar quién contrató el servicio y por qué lo paga el consorcio.", ref, clave="ajeno-factura-pago"))
+                else:
+                    hs.append(Hallazgo("comprobantes", "CRÍTICO", "Gasto ajeno al consorcio", f"La factura de {g.proveedor} está a nombre de {vinc[0].title()} ({vinc[1]}), no del consorcio",
+                                       f"{f.archivo}: el nombre figura como titular o cliente. Importe {fmt(g.importe)}.", g.importe, "Verificar quién contrató el servicio y por qué lo paga el consorcio.", ref))
             elif f.receptor_cuit and cons and f.receptor_cuit != cons and f.receptor_cuit != f.emisor_cuit:
                 hs.append(Hallazgo("comprobantes", "CRÍTICO", "Respaldo documental", f"Factura de {g.proveedor} emitida a un tercero, no al consorcio",
                                    f"Receptor: {f.receptor or '?'} (CUIT {f.receptor_cuit}); emisor CUIT {f.emisor_cuit}; {f.archivo}.", g.importe, "Exigir factura a nombre del consorcio y explicar quién compró.", ref))
@@ -543,10 +561,10 @@ def cruzar(liq: Liquidacion, items: list[ItemManifiesto], carpeta: Optional[str]
                                        f"La factura adjunta de {g.proveedor} no es la citada en la liquidación",
                                        f"La liquidación cita la factura {g.factura_nro}; el QR de ARCA de {f.archivo} dice {f.factura_nro}.", 0,
                                        "Verificar que se haya adjuntado la factura que respalda este gasto.", ref, clave="qr-numeracion"))
-        # pago a un tercero distinto del emisor
-        emisores = {f.emisor_cuit for f in facts if f.emisor_cuit}
+        # pago a un tercero distinto del emisor (salvo que ya se haya consolidado con la factura
+        # a nombre de esa misma persona, más arriba)
         for p in pagos:
-            if p.destinatario_cuit and emisores and p.destinatario_cuit not in emisores:
+            if p.destinatario_cuit and emisores and p.destinatario_cuit not in emisores and p.destinatario_cuit not in cubiertos:
                 hs.append(Hallazgo("comprobantes", "CRÍTICO", "Pagos a terceros", f"El pago de {g.proveedor} ({fmt(p.importe or g.importe)}) fue a {p.destinatario or 'otro'} (CUIT {p.destinatario_cuit}), que no es el emisor de la factura",
                                    f"Factura emitida por CUIT {', '.join(sorted(emisores))}; transferencia {p.operacion or ''} del {p.fecha or ''} a CUIT {p.destinatario_cuit}. {p.archivo}.", p.importe or g.importe, "Exigir que los pagos vayan a la cuenta del emisor o una autorización escrita.", ref))
             if p.importe and abs(p.importe - g.importe) > 1 and not any(abs(p.importe - x.importe) < 1 for x in g.pagos):
@@ -615,12 +633,10 @@ def cruzar(liq: Liquidacion, items: list[ItemManifiesto], carpeta: Optional[str]
                            [str(n) for n in u], clave="atribucion-incierta"))
     for d in docs:
         d.notas = [n for n in d.notas if not n.startswith("__texto__:")]
-    # dedupe
-    out = []; seen = set()
-    for h in hs:
-        k = (h.titulo, tuple(h.refs))
-        if k not in seen:
-            seen.add(k); out.append(h)
+    # colapsa frases idénticas (misma regla/severidad/título) juntando refs y sumando montos
+    # sobre gastos distintos: dos facturas de un proveedor a nombre de la misma persona, o un
+    # mismo pago contado dos veces, quedan como un solo hallazgo con el total.
+    out = colapsar(hs)
     order = {"CRÍTICO": 0, "ALTO": 1, "MEDIO": 2, "BAJO": 3}
     out.sort(key=lambda h: (order.get(h.severidad, 9), -abs(h.monto)))
     return docs, out

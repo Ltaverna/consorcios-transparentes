@@ -5,7 +5,7 @@ Las reglas hablan de hechos documentados; la redacción evita conclusiones acusa
 """
 from __future__ import annotations
 import re
-from dataclasses import dataclass, field, fields, asdict
+from dataclasses import dataclass, field, fields, asdict, replace
 from datetime import date
 from typing import Callable, Optional
 
@@ -434,6 +434,45 @@ def r_certificador(liq, prev, cfg):
 
 
 # ------------------------------------------------------------------ API
+def colapsar(hs: list[Hallazgo]) -> list[Hallazgo]:
+    """Une hallazgos que dicen literalmente lo mismo (misma regla, severidad y título) en uno
+    solo: junta las referencias de gasto/UF y suma el monto SOLO sobre gastos distintos (una
+    repetición textual sobre el mismo gasto no vuelve a sumar). Así N facturas idénticas de un
+    proveedor, o una regla que se dispara una vez por comprobante, se presentan como un único
+    hallazgo con el total y el detalle, en vez de la misma frase repetida (que resta seriedad).
+    Es idempotente: colapsar algo ya colapsado no lo cambia."""
+    grupos: dict[tuple, Hallazgo] = {}
+    refs_vistas: dict[tuple, set[str]] = {}
+    evidencias: dict[tuple, list[str]] = {}
+    orden: list[tuple] = []
+    for h in hs:
+        k = (h.regla, h.severidad, h.titulo)
+        hrefs = [str(r) for r in h.refs]
+        if k not in grupos:
+            grupos[k] = replace(h, refs=list(hrefs))
+            refs_vistas[k] = set(hrefs)
+            evidencias[k] = [h.evidencia] if h.evidencia else []
+            orden.append(k)
+            continue
+        g = grupos[k]
+        nuevas = [r for r in hrefs if r not in refs_vistas[k]]
+        if not nuevas and hrefs:
+            continue   # mismo gasto, misma frase: duplicado puro, se descarta
+        if nuevas:
+            g.monto += h.monto
+            g.refs.extend(nuevas)
+            refs_vistas[k].update(nuevas)
+        if h.evidencia and h.evidencia not in evidencias[k]:
+            evidencias[k].append(h.evidencia)
+    out = []
+    for k in orden:
+        g = grupos[k]
+        if len(evidencias[k]) > 1:
+            g.evidencia = " · ".join(evidencias[k])[:1500]
+        out.append(g)
+    return out
+
+
 def evaluar(liq: Liquidacion, prev: Optional[Liquidacion] = None, cfg: Optional[Config] = None) -> list[Hallazgo]:
     cfg = cfg or Config()
     out: list[Hallazgo] = []
@@ -443,6 +482,7 @@ def evaluar(liq: Liquidacion, prev: Optional[Liquidacion] = None, cfg: Optional[
         except Exception as e:  # una regla rota no debe tirar el análisis
             out.append(Hallazgo(name, "BAJO", "Motor", f"La regla '{name}' falló: {e}", "", 0, "Revisar la regla.",
                                 clave=f"motor-error-{name}"))
+    out = colapsar(out)
     order = {s: i for i, s in enumerate(SEV)}
     out.sort(key=lambda h: (order.get(h.severidad, 9), -abs(h.monto)))
     return out

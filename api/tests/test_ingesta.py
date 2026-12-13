@@ -113,14 +113,15 @@ def test_sincronizar_no_pisa_datos_mas_recientes_al_procesar_un_mes_viejo(db, tm
 
 
 def test_upsert_hallazgos_desambigua_colisiones_sin_romper_unicidad(db):
-    """Tres hallazgos sintéticos con la misma regla y los mismos refs (misma clave natural
-    de base) deben quedar como tres filas con claves distintas y deterministas, sin pisarse
-    entre sí ni romper la restricción de unicidad."""
+    """Tres hallazgos sintéticos DISTINTOS (títulos distintos, para que no los una `colapsar`)
+    pero con la misma regla y los mismos refs (misma clave natural de base) deben quedar como
+    tres filas con claves distintas y deterministas, sin pisarse entre sí ni romper la
+    restricción de unicidad."""
     from ct.rules import Hallazgo as HallazgoMotor
     liq = models.Liquidacion(periodo="2026-08", archivo_key="x.txt")
     db.add(liq)
     db.commit()
-    hs = [HallazgoMotor("regla_x", "ALTO", "Área", "Título", "evidencia", refs=["1", "2"]) for _ in range(3)]
+    hs = [HallazgoMotor("regla_x", "ALTO", "Área", f"Título {i}", "evidencia", refs=["1", "2"]) for i in range(3)]
     ingesta.upsert_hallazgos(db, liq, hs, origen="liquidacion")
     db.commit()
     filas = db.query(models.Hallazgo).filter_by(liquidacion_id=liq.id).all()
@@ -140,12 +141,30 @@ def test_upsert_hallazgos_desambigua_clave_de_exactamente_500_caracteres(db):
     regla = "r"
     clave_larga = "x" * (500 - len(regla) - 1)  # "regla|clave" da exactamente 500 caracteres
     assert len(f"{regla}|{clave_larga}") == 500
-    hs = [HallazgoMotor(regla, "ALTO", "Área", "Título", "evidencia", clave=clave_larga) for _ in range(3)]
+    hs = [HallazgoMotor(regla, "ALTO", "Área", f"Título {i}", "evidencia", clave=clave_larga) for i in range(3)]
     ingesta.upsert_hallazgos(db, liq, hs, origen="liquidacion")
     db.commit()
     filas = db.query(models.Hallazgo).filter_by(liquidacion_id=liq.id).all()
     assert len(filas) == 3
     assert len({f.clave for f in filas}) == 3
+
+
+def test_upsert_hallazgos_colapsa_duplicados_identicos(db):
+    """Hallazgos que dicen literalmente lo mismo (misma regla/severidad/título) se unen en una
+    sola fila: las referencias se juntan y el monto suma sobre gastos distintos. Evita mostrar
+    la misma observación repetida en el panel."""
+    from ct.rules import Hallazgo as HallazgoMotor
+    liq = models.Liquidacion(periodo="2026-08", archivo_key="x.txt")
+    db.add(liq)
+    db.commit()
+    hs = [HallazgoMotor("fechas", "MEDIO", "Área", "Factura de AGC emitida después del pago",
+                        "ev", monto=m, refs=[r]) for m, r in [(1240.0, "20"), (620.0, "17"), (620.0, "18")]]
+    ingesta.upsert_hallazgos(db, liq, hs, origen="liquidacion")
+    db.commit()
+    filas = db.query(models.Hallazgo).filter_by(liquidacion_id=liq.id).all()
+    assert len(filas) == 1
+    assert filas[0].monto == 2480.0
+    assert sorted(filas[0].refs) == ["17", "18", "20"]
 
 
 # --------------------------------------------------------------- prorrateo vs escritura

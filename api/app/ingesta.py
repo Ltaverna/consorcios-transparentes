@@ -16,7 +16,7 @@ from ct.escritura import evaluar_escritura, parsear_porcentuales
 from ct.historia import evaluar_historia
 from ct.model import Liquidacion as LiqMotor, inicio_ejercicio
 from ct.redconar import parse_pdf, parse_text
-from ct.rules import Config, Hallazgo as HallazgoMotor, evaluar
+from ct.rules import Config, Hallazgo as HallazgoMotor, colapsar, evaluar
 
 from . import embeddings, models
 from .texto import extraer_texto
@@ -221,6 +221,10 @@ def upsert_hallazgos(db: Session, liq_row: models.Liquidacion,
     """Reprocesar actualiza la descripción pero jamás pisa estado/publicado/respuesta.
     Los hallazgos que desaparecen se borran solo si siguen `pendiente`, sin publicar y sin
     respuesta ni historial (si el auditor ya interactuó con él, se conserva igual)."""
+    # Colapsa frases idénticas (misma regla/severidad/título) antes de persistir: une refs y
+    # suma montos sobre gastos distintos. Evita que el panel muestre la misma observación
+    # repetida (resta seriedad ante el consejo). Cubre los tres orígenes por igual.
+    hallazgos = colapsar(hallazgos)
     existentes = {h.clave: h for h in db.query(models.Hallazgo)
                   .filter_by(liquidacion_id=liq_row.id, origen=origen).all()}
     vistos = set()

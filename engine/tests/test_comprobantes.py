@@ -51,6 +51,28 @@ def test_cruce_agosto_2026_detecta_los_casos_conocidos():
 
 
 @pytest.mark.skipif(not (os.path.isdir(CARPETA) and os.path.exists(MANIFEST)), reason="documentos del piloto no disponibles")
+def test_factura_y_pago_a_la_misma_persona_se_informan_juntos():
+    """FLOW (factura a nombre de Ramón + pago a su cuenta) y LEV (factura a nombre de Acosta +
+    pago a su cuenta) son UN hecho cada uno, no dos críticos: se consolidan en el hallazgo de
+    la factura y NO aparece además un "pago a tercero que no es el emisor" para la misma
+    persona. Saczewiczyk, en cambio (pago a Acosta sin factura a su nombre), sigue informándose
+    como pago a tercero."""
+    liq = parse_text(open(os.path.join(FIX, "redconar_202608.txt"), encoding="utf-8").read())
+    items = cargar_manifiesto_redconar(MANIFEST, CARPETA, mes="2026-08")
+    docs, hs = cruzar(liq, items)
+    # FLOW: un solo crítico, que menciona factura a nombre del empleado Y el pago a su cuenta
+    flow = [h for h in hs if "FLOW" in h.titulo and h.severidad == "CRÍTICO"]
+    assert len(flow) == 1
+    assert "Gonzales Ramon (empleado)" in flow[0].titulo and "a su cuenta" in flow[0].titulo
+    assert not any("FLOW" in h.titulo and "que no es el emisor" in h.titulo for h in hs)
+    # LEV: ídem con la propietaria
+    assert any("LEV RENTAL" in h.titulo and "a su cuenta" in h.titulo for h in hs)
+    assert not any("LEV RENTAL" in h.titulo and "que no es el emisor" in h.titulo for h in hs)
+    # Saczewiczyk: no hay factura a su nombre → sigue como pago a tercero
+    assert any("SACZEWICZYK" in h.titulo and "que no es el emisor" in h.titulo for h in hs)
+
+
+@pytest.mark.skipif(not (os.path.isdir(CARPETA) and os.path.exists(MANIFEST)), reason="documentos del piloto no disponibles")
 def test_cruce_julio_2026_efectivo_y_terceros():
     liq = parse_text(open(os.path.join(FIX, "redconar_202607.txt"), encoding="utf-8").read())
     items = cargar_manifiesto_redconar(MANIFEST, CARPETA, mes="2026-07")
@@ -77,7 +99,9 @@ def test_cruce_noviembre_2026_sin_falsos_conocidos():
     assert any("Sueldo liquidado en $214.575" in h.titulo for h in hs)
     assert any(h.severidad == "CRÍTICO" and "CROCAMO" in h.titulo for h in hs)
     assert any(h.severidad == "CRÍTICO" and "Barrios Martinez" in h.titulo for h in hs)
-    assert any(h.severidad == "CRÍTICO" and "FLOW" in h.titulo and "Ramon Gonzalez" in h.titulo for h in hs)
+    # FLOW: factura a nombre de Ramón + pago a su cuenta, consolidado en un solo crítico
+    assert any(h.severidad == "CRÍTICO" and "FLOW" in h.titulo
+               and "Gonzales Ramon (empleado)" in h.titulo and "a su cuenta" in h.titulo for h in hs)
     # el sueldo de Miguel: neto liquidado $2.194.878, transferido $1.744.877
     assert any("diferencia de $450.001" in h.titulo for h in hs)
 
