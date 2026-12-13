@@ -108,8 +108,12 @@ def r_efectivo(liq, prev, cfg):
         out.append(Hallazgo("efectivo", "CRÍTICO", "Control interno / caja",
                             f"El {pct(caja.saldo_cierre / disp)} de las disponibilidades está en efectivo",
                             f"Caja cierra con {fmt(caja.saldo_cierre)} sobre disponibilidades de {fmt(disp)}. Ingresos en efectivo del mes: {fmt(caja.ingresos)}. "
-                            "La Ley 941 (CABA) exige depositar los fondos en cuenta bancaria del consorcio.",
-                            caja.saldo_cierre, "Exigir depósito del efectivo y conciliación de caja contra comprobantes de cobro.",
+                            "La Ley 941 (CABA), art. 9 inc. h) (texto s/ Ley 5.983), obliga al administrador a depositar los fondos del consorcio "
+                            "en una cuenta bancaria a nombre del Consorcio de Propietarios.",
+                            caja.saldo_cierre,
+                            "Circuito correcto del efectivo: recibir el efectivo y emitir el recibo; depositar la totalidad en la cuenta del consorcio; "
+                            "registrarlo contablemente; y, si hace falta caja chica, extraerlo con documentación. "
+                            "Exigir el depósito del efectivo y la conciliación de caja contra los comprobantes de cobro.",
                             clave="caja-share"))
     ef = [g for g in liq.gastos if g.en_efectivo]
     tot_ef = sum(g.importe for g in ef)
