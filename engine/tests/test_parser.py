@@ -145,3 +145,30 @@ def test_diciembre_2025_columna_por_alineacion():
     g = [x for x in liq.gastos if "MAXICOPY" in x.proveedor and x.importe == 300.00]
     assert len(g) == 1 and g[0].columna == "A"
     assert liq.totales_columna == {"A": 23209531.56, "B": 517139.29, "D": 143987.61}
+
+
+def test_diciembre_2026_importes_sin_signo_pesos():
+    """Diciembre 2026 dejó de imprimir el signo $ en los importes, sacó el título
+    CONSORCIO del encabezado y agregó al estado financiero un renglón "Movimiento de
+    caja: ..." (un cobro sin unidad identificada), que integra los ingresos del mes."""
+    liq = load("redconar_202612.txt")
+    assert liq.periodo == "Diciembre 2026"
+    assert liq.administracion == "Administracion Almazare"
+    assert liq.consorcio.startswith("RIVADAVIA 2069")
+    assert liq.cuit_consorcio == "33-60039145-9"
+    assert liq.cuit_administracion == "27-06254638-2"
+    assert len(liq.gastos) == 38
+    assert liq.total_gastos == 22976200.10
+    assert liq.totales_columna == {"A": 21119574.10, "B": 608560.81, "D": 1248065.19}
+    alonso = next(g for g in liq.gastos if g.proveedor.startswith("ALONSO"))
+    assert alonso.factura_importe == 725000.00 and alonso.pagos[0].importe == 362500.00
+    assert round(sum(g.importe for g in liq.gastos if g.en_efectivo), 2) == 1295800.00
+    assert liq.total_deudores == 6030861.62 and len(liq.deudores) == 13
+    assert liq.estado.otros_ingresos == 207857.00
+    assert liq.estado.saldo_cierre == 10007553.84
+    assert [c.saldo_cierre for c in liq.cuentas] == [9119016.80, 888537.04]
+    assert liq.patrimonial.a_cobrar == 33495339.91 and liq.patrimonial.total == 42995304.75
+    assert liq.prorrateo_total["F"] == 5003110.00
+    assert liq.prorrateo_total["_a_pagar"] == 33495339.91   # 1er Venc, no el 2°
+    assert liq.prorrateo_total["_deuda"] == 5420684.81
+    assert not [c for c in liq.checks if not c.ok]

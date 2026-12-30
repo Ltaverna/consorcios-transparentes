@@ -3,6 +3,7 @@
 Entrada: texto con layout preservado (pdftotext -layout). Soporta las dos plantillas vistas:
 - 2024: encabezados en mayúsculas, "Monto:", "TOTAL <pct>$<importe>" por rubro, clases A y B.
 - 2025/2026: "Rubros-Concepto", "Importe:", "Total <rubro> <pct> $<importe>", clases A, B y D, "Total de gastos".
+  Desde 2026-12 los importes vienen sin el signo $: en todas las expresiones es opcional.
 
 Regla de oro: nada se da por bueno si los totales no cuadran; los checks quedan en Liquidacion.checks.
 """
@@ -69,6 +70,12 @@ def _header(lines: list[str], liq: Liquidacion) -> None:
     if m:
         liq.administracion = m.group(1).strip()
         liq.consorcio = m.group(2).strip()
+    else:
+        # desde 2026-12 el recuadro del consorcio no tiene título y sube un renglón: su
+        # domicilio queda a la altura de "ADMINISTRACIÓN" y su CUIT a la de "Nombre:"
+        m = re.search(r"ADMINISTRACIÓN\s{2,}Domicilio:\s*(.+)\n\s*Nombre:\s*(.+?)(?:\s{2,}|\n)", head)
+        if m:
+            liq.consorcio, liq.administracion = m.group(1).strip(), m.group(2).strip()
     cuits = re.findall(r"CUIT:\s*(\d{2}-\d{8}-\d)", head)
     if len(cuits) >= 2:
         liq.cuit_consorcio, liq.cuit_administracion = cuits[0], cuits[1]
@@ -78,13 +85,15 @@ def _header(lines: list[str], liq: Liquidacion) -> None:
 
 # ------------------------------------------------------------------ gastos
 RE_CAT = re.compile(r"^\s*(\d{1,2})\s+([A-ZÁÉÍÓÚÑ][A-ZÁÉÍÓÚÑ .,/&-]+?)\s*$")
-RE_ITEM_TAIL = re.compile(r"(" + AMT + r")\s+(-?\d+\.\d{2})\s*%?\s*(\$\s*-?[\d,]+\.\d{2})\s*$")
+# el importe final puede venir sin $ (2026-12) solo si el porcentaje trae %: si no, la fila TOTAL
+# del estado de cuentas de la plantilla 2024 (sin $ ni %) pasaría por un gasto
+RE_ITEM_TAIL = re.compile(r"(" + AMT + r")\s+(-?\d+\.\d{2})\s*(?:%?\s*(?=\$)|%\s*)(\$?\s*-?[\d,]+\.\d{2})\s*$")
 RE_TOTAL_NEW = re.compile(r"^\s*Total\s+(?!de gastos)(.+?)\s+(-?\d+\.\d{2})%\s+(\$?\s*-?[\d,]+\.\d{2})\s*$", re.I)
 RE_TOTAL_OLD = re.compile(r"^\s*TOTAL\s+(-?\d+\.\d{2})\s*(\$\s*-?[\d,]+\.\d{2})\s*$")
 RE_TOTAL_GASTOS = re.compile(r"^\s*Total de gastos\s+(.*)$")
 RE_PAGO = re.compile(r"PAGO\s+Fecha:\s*(\d{2}-\d{2}-\d{4})", re.I)
-RE_PAGO_PARTS = re.compile(r"(?:Importe|Monto):\s*(\$\s*-?[\d,]+\.\d{2})\s*-?\s*Caja:\s*([A-Z]+)\s*-?\s*Forma:\s*([A-Za-zé ]+?)(?=\s+(?:Importe|Monto):|\s*$)", re.I)
-RE_FACT = re.compile(r"FACTURA\s+Fecha:\s*(\d{2}-\d{2}-\d{4})\s+Nro:\s*(\S+)\s+Importe:\s*(\$\s*-?[\d,]+\.\d{2})", re.I)
+RE_PAGO_PARTS = re.compile(r"(?:Importe|Monto):\s*(\$?\s*-?[\d,]+\.\d{2})\s*-?\s*Caja:\s*([A-Z]+)\s*-?\s*Forma:\s*([A-Za-zé ]+?)(?=\s+(?:Importe|Monto):|\s*$)", re.I)
+RE_FACT = re.compile(r"FACTURA\s+Fecha:\s*(\d{2}-\d{2}-\d{4})\s+Nro:\s*(\S+)\s+Importe:\s*(\$?\s*-?[\d,]+\.\d{2})", re.I)
 RE_PERIODO = re.compile(r"Per[ií]odo:\s*([A-Za-z]+,?\s*\d{4}|\d{1,2},\s*\d{4})")
 
 
@@ -216,7 +225,7 @@ def _parse_gastos(lines: list[str], liq: Liquidacion) -> None:
                 for imp, caja, forma in parts:
                     pagos.append(Pago(fecha=dt(mp.group(1)), importe=num(imp), caja=caja.strip(), forma=forma.strip()))
             else:
-                mi = re.search(r"(?:Importe|Monto):\s*(\$\s*-?[\d,]+\.\d{2})", seg)
+                mi = re.search(r"(?:Importe|Monto):\s*(\$?\s*-?[\d,]+\.\d{2})", seg)
                 pagos.append(Pago(fecha=dt(mp.group(1)), importe=num(mi.group(1)) if mi else it["importe"]))
         # concepto sin las líneas técnicas
         concepto_full = re.sub(r"\s+", " ", concepto + " " + body)
@@ -235,11 +244,11 @@ def _parse_deudores(lines: list[str], liq: Liquidacion) -> None:
     if start is None:
         return
     for ln in lines[start + 1: start + 200]:
-        m = re.match(r"^\s*(\d{1,3})\s+(\S+)\s+(.+?)\s+(\$\s*-?[\d,]+\.\d{2})\s*$", ln)
+        m = re.match(r"^\s*(\d{1,3})\s+(\S+)\s+(.+?)\s+(\$?\s*-?[\d,]+\.\d{2})\s*$", ln)
         if m:
             liq.deudores.append(Deudor(uf=int(m.group(1)), piso_depto=m.group(2), propietario=m.group(3).strip().rstrip(","), deuda=num(m.group(4))))
             continue
-        mt = re.match(r"^\s*(?:Total|TOTAL DEUDA)\s+(\$\s*-?[\d,]+\.\d{2})\s*$", ln, re.I)
+        mt = re.match(r"^\s*(?:Total|TOTAL DEUDA)\s+(\$?\s*-?[\d,]+\.\d{2})\s*$", ln, re.I)
         if mt:
             liq.total_deudores = num(mt.group(1))
             break
@@ -275,6 +284,13 @@ def _parse_estado(lines: list[str], liq: Liquidacion) -> None:
         e.saldo_anterior = g("SALDO ANTERIOR"); e.ing_termino = g("Ingresos por pago de expensas en término"); e.ing_adeudadas = g("Ingresos por pago de expensas adeudadas")
         e.ing_intereses = g("Ingresos por pago de intereses"); e.ing_adelantadas = g("Ingresos por expensas adelantadas"); e.otros_ingresos = g("Otros ingresos")
         e.egresos = abs(g("Egresos por gastos del mes")); e.saldo_cierre = g("Saldo al cierre")
+        # "Movimiento de caja: <detalle>" (visto en 2026-12, un cobro sin unidad identificada):
+        # puede haber varios y van con su signo
+        for ln in lines[i0:i1]:
+            if ln.strip().lower().startswith("movimiento de caja"):
+                amts = RE_AMT.findall(ln)
+                if amts:
+                    e.otros_ingresos = round(e.otros_ingresos + num(amts[-1]), 2)
     # pagos de gastos devengados en liquidaciones anteriores (sección propia, p. ej. 2025-11):
     # integran los egresos del estado financiero pero no el total de gastos del mes
     ia = next((i for i, l in enumerate(lines) if "LIQUIDACIONES ANTERIORES" in l.upper()), None)
@@ -284,7 +300,7 @@ def _parse_estado(lines: list[str], liq: Liquidacion) -> None:
         name = None; blk: dict = {}
         for ln in lines[i1 + 1: i2]:
             s = ln.strip()
-            mname = re.match(r"^\$\s*-\s*(.+?)\s*-?\s*$", s)
+            mname = re.match(r"^(?:\$\s*)?-\s*(.+?)\s*-?\s*$", s)
             if mname and not RE_AMT.search(s):
                 if name:
                     liq.cuentas.append(Cuenta(name, blk.get("saldo_ant", 0), blk.get("ingresos", 0), abs(blk.get("egresos", 0)), blk.get("saldo_cierre", 0)))
@@ -329,8 +345,8 @@ def _parse_evolucion(lines: list[str], liq: Liquidacion) -> None:
 
 
 # ------------------------------------------------------------------ estado de cuentas
-RE_ROW = re.compile(r"^\s*(\d{1,3})\s+(LOC-?|PB-[A-Z]|\d{1,2}-[A-Z]|UC-\d{1,2})\s+(.+?)\s+(\$ .*?)\s+\1\s*$")
-RE_TOK = re.compile(r"\$ (-?[\d,]+\.\d{2})|(\d+\.\d{2})%")
+RE_ROW = re.compile(r"^\s*(\d{1,3})\s+(LOC-?|PB-[A-Z]|\d{1,2}-[A-Z]|UC-\d{1,2})\s+(.+?)\s+((?:\$ |-?\d[\d,]*\.\d{2}\s).*?)\s+\1\s*$")
+RE_TOK = re.compile(r"(?:\$ )?(-?[\d,]+\.\d{2})(?![\d%])|(\d+\.\d{2})%")
 
 
 RE_CLASE = re.compile(r"(?<![A-Za-z.])([A-F])(?![A-Za-z.])")  # los puntos excluyen C.A.B.A.; desde 2026-11 existe la clase F
@@ -390,7 +406,7 @@ def _parse_unidades(lines: list[str], liq: Liquidacion) -> None:
             continue
         m = RE_ROW.match(ln)
         if not m:
-            mt = re.match(r"^\s*Total\s+(\$ .*)$", ln)
+            mt = re.match(r"^\s*Total\s+((?:\$ |-?\d).*)$", ln)
             if mt and raw_rows and not liq.prorrateo_total:
                 toks = list(RE_TOK.finditer(mt.group(1)))
                 pairs = []
